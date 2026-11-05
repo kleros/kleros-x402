@@ -1,5 +1,5 @@
 /**
- * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at e4a0868, the 2.29.0 release (lib/x402).
+ * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at 3414a56, the 2.30.0 release (lib/x402).
  * Only edit: Arbitrum Sepolia instead of Base Sepolia.
  */
 /**
