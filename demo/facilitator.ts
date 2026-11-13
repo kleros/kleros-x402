@@ -1,5 +1,5 @@
 /**
- * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at 3414a56, the 2.30.0 release (lib/x402).
+ * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at 07c4caf, the 2.31.0 release (lib/x402).
  * Only edit: Arbitrum Sepolia instead of Base Sepolia.
  */
 /**
@@ -219,14 +219,6 @@ app.post("/settle", async (req, res) => {
     res.json(response);
   } catch (error) {
     console.error("Settle error:", error);
-
-    if (error instanceof Error && error.message.includes("Settlement aborted:")) {
-      return res.json({
-        success: false,
-        errorReason: error.message.replace("Settlement aborted: ", ""),
-        network: req.body?.paymentPayload?.network || "unknown",
-      } as SettleResponse);
-    }
 
     res.status(500).json({
       error: error instanceof Error ? error.message : "Unknown error",
