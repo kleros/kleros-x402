@@ -1,5 +1,5 @@
 /**
- * Copied from x402 examples/typescript/servers/auth-capture/custom-escrow.ts at 07c4caf, the 2.31.0 release (lib/x402). Edits:
+ * Copied from x402 examples/typescript/servers/auth-capture/custom-escrow.ts at 9271066, the 2.32.0 release (lib/x402). Edits:
  * Arbitrum Sepolia; the route's payment option comes from klerosX402PaymentOption instead of
  * CUSTOM_OPERATOR_ADDRESS; the scheme is registered collect-only, as our facilitator advertises no receiver authorizer.
  */
