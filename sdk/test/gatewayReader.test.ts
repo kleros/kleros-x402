@@ -23,7 +23,7 @@ function importGraph(entry: string) {
 
 test("the gateway reader, what a web page imports to follow a payment, loads viem and nothing of Node", () => {
   assert.deepEqual(importGraph("gatewayReader.ts"), {
-    modules: ["contractTypes.ts", "deployments.ts", "gatewayReader.ts"],
+    modules: ["contractTypes.ts", "deployments.ts", "gatewayReader.ts", "logs.ts"],
     packages: ["viem"],
   });
   // The client does load Node: it reads and pins the agreement file.
@@ -33,4 +33,12 @@ test("the gateway reader, what a web page imports to follow a payment, loads vie
 test("the package exports the reader on its own path", () => {
   const { exports } = JSON.parse(readFileSync(join(src, "..", "package.json"), "utf8")) as { exports: Record<string, string> };
   assert.deepEqual(exports, { ".": "./dist/index.js", "./gateway-reader": "./dist/gatewayReader.js" });
+});
+
+test("the reader's entry point gives a page the log pager too", async () => {
+  const reader = await import("../src/gatewayReader.ts");
+  assert.equal(typeof reader.logPager, "function");
+  assert.equal(reader.DEFAULT_MAX_LOG_RANGE, 10_000n);
+  const index = await import("../src/index.ts");
+  assert.equal(index.logPager, reader.logPager);
 });

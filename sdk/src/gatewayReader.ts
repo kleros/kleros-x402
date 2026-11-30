@@ -1,6 +1,18 @@
-import { getAbiItem, isAddressEqual, zeroHash, type Chain, type Hex, type PublicClient, type Transport } from "viem";
+import { getAbiItem, isAddressEqual, zeroHash, type Address, type Chain, type Hex, type PublicClient, type Transport } from "viem";
 import { STATUS, foreignGatewayAbi, homeGatewayAbi, klerosCoreAbi, klerosGatewayCaptureAuthorizerAbi } from "./contractTypes.ts";
 import { deploymentFor, type KlerosX402Deployments, type KlerosX402GatewayDeployment } from "./deployments.ts";
+import { DEFAULT_HOME_MAX_LOG_RANGE, DEFAULT_MAX_LOG_RANGE, logPager, type KlerosX402LogPaging } from "./logs.ts";
+
+export {
+  DEFAULT_HOME_MAX_LOG_RANGE,
+  DEFAULT_MAX_LOG_RANGE,
+  logPager,
+  type KlerosX402BlockSource,
+  type KlerosX402LogPager,
+  type KlerosX402LogPaging,
+  type KlerosX402LogQuery,
+  type KlerosX402LogRead,
+} from "./logs.ts";
 
 // The read side of `KlerosGatewayCaptureAuthorizer`: the escrow and the operator on one chain (Arc testnet), the Court
 // on another (Arbitrum Sepolia), a Veashi ForeignGateway and HomeGateway in between. It imports viem and nothing of
@@ -13,6 +25,13 @@ export interface KlerosX402GatewayReaderConfig {
   homePublicClient?: PublicClient<Transport, Chain>;
   /** Our contracts by network, used before the SDK's own: for an operator deployed after this SDK version. */
   deployments?: KlerosX402Deployments;
+  /**
+   * How `status` reads the operator's logs on the escrow's chain: at most `maxRange` blocks per eth_getLogs, 10,000 by
+   * default (rpc.testnet.arc.io's cap), halved while the RPC refuses. A plain viem client is enough.
+   */
+  logPaging?: KlerosX402LogPaging;
+  /** How `courtCase` reads the HomeGateway's logs on the Court's chain: 10,000,000 blocks per eth_getLogs by default. */
+  homeLogPaging?: KlerosX402LogPaging;
 }
 
 /** Where the log reads start. */
@@ -108,6 +127,13 @@ export function klerosX402GatewayReader(config: KlerosX402GatewayReaderConfig) {
     return homePublicClient;
   };
   const courtCaseUrl = (caseNumber: bigint) => `${courtUrl}/#/cases/${caseNumber}/overview`;
+  // One pager per chain for the reader's life: it keeps the chunk size the RPC answers, and what it read.
+  const operatorLogs = logPager(publicClient, { recheck: config.logPaging?.recheck, maxRange: config.logPaging?.maxRange ?? DEFAULT_MAX_LOG_RANGE });
+  const homeLogs =
+    homePublicClient &&
+    logPager(homePublicClient, { recheck: config.homeLogPaging?.recheck, maxRange: config.homeLogPaging?.maxRange ?? DEFAULT_HOME_MAX_LOG_RANGE });
+  /** Cases found, by local dispute ID, with the block of their event: a case, once created, does not change. */
+  const cases = new Map<bigint, { caseNumber: bigint; arbitrator: Address; blockNumber: bigint }>();
 
   async function payment(paymentHash: Hex) {
     const [
@@ -136,17 +162,29 @@ export function klerosX402GatewayReader(config: KlerosX402GatewayReaderConfig) {
    * Undefined until the home chain has created it.
    */
   async function courtCase(disputeID: bigint, range: KlerosX402LogRange = {}) {
-    const logs = await home().getLogs({
-      address: homeGateway,
-      event: crossChainDisputeIncoming,
-      args: { _arbitrable: operator, _arbitrableDisputeID: disputeID },
-      fromBlock: range.homeFromBlock ?? deployment.homeFromBlock,
-      strict: true,
-    });
+    const client = home();
+    const fromBlock = range.homeFromBlock ?? deployment.homeFromBlock;
+    const found = cases.get(disputeID);
+    if (found && found.blockNumber >= fromBlock) {
+      return { caseNumber: found.caseNumber, courtUrl: courtCaseUrl(found.caseNumber), arbitrator: found.arbitrator };
+    }
+    const logs = await homeLogs!(
+      (from, to) =>
+        client.getLogs({
+          address: homeGateway,
+          event: crossChainDisputeIncoming,
+          args: { _arbitrable: operator, _arbitrableDisputeID: disputeID },
+          fromBlock: from,
+          toBlock: to,
+          strict: true,
+        }),
+      { fromBlock, key: `CrossChainDisputeIncoming ${disputeID}` },
+    );
     // The arbitrable's address alone does not say which chain it is on.
     const incoming = logs.find((log) => log.args._arbitrableChainId === BigInt(publicClient.chain.id));
     if (!incoming) return undefined;
     const caseNumber = incoming.args._arbitratorDisputeID;
+    cases.set(disputeID, { caseNumber, arbitrator: incoming.args._arbitrator, blockNumber: incoming.blockNumber });
     return { caseNumber, courtUrl: courtCaseUrl(caseNumber), arbitrator: incoming.args._arbitrator };
   }
 
@@ -204,18 +242,22 @@ export function klerosX402GatewayReader(config: KlerosX402GatewayReaderConfig) {
 
     /**
      * A payment's stage, from both chains' state and the operator's logs: what a page shows and what to call next.
-     * Needs `homePublicClient`, and a `fromBlock` until the deployment records the operator's deploy block.
+     * Needs `homePublicClient`, and a `fromBlock` until the deployment records the operator's deploy block. The logs
+     * are read up to the block whose time is `now`, in chunks the RPC answers (`logPaging`); polling the same
+     * reader reads only the new blocks.
      */
     async status(paymentHash: Hex, range: KlerosX402LogRange = {}): Promise<KlerosX402PaymentStatus> {
       home();
       const fromBlock = range.fromBlock ?? deployment.fromBlock;
       if (fromBlock === undefined) throw new Error(`fromBlock is required on ${network}: the payment's authorization block or earlier`);
-      const [read, { timestamp: now }] = await Promise.all([payment(paymentHash), publicClient.getBlock()]);
+      const [read, { timestamp: now, number: head }] = await Promise.all([payment(paymentHash), publicClient.getBlock()]);
       if (read.status === "None") return { stage: "not-found", now, failedDisputes: [] };
 
-      const logs = (await publicClient.getLogs({ address: operator, events: paymentEvents, fromBlock, strict: true })).filter(
-        (log) => log.args._paymentHash.toLowerCase() === paymentHash.toLowerCase(),
+      const allLogs = await operatorLogs(
+        (from, to) => publicClient.getLogs({ address: operator, events: paymentEvents, fromBlock: from, toBlock: to, strict: true }),
+        { fromBlock, toBlock: head, key: "payment events" },
       );
+      const logs = allLogs.filter((log) => log.args._paymentHash.toLowerCase() === paymentHash.toLowerCase());
       const idsOf = (eventName: string) =>
         logs.flatMap((log) => (log.eventName === eventName && "_disputeID" in log.args ? [log.args._disputeID] : []));
       const failedDisputes = await Promise.all(

@@ -117,6 +117,8 @@ The client takes a second public client, on Arbitrum Sepolia, to follow the case
 - `claimRefund(disputeID)`, anyone: pays the juror fees of a dispute the Court could not open to the payer. The bridging fee is lost, and the call reverts while the gateway's keeper holds the fees.
 - `status(paymentHash, { fromBlock })`, anyone: the payment's stage, for scripts and pages. `fromBlock` is the payment's authorization block or earlier; it defaults to the operator's deploy block once the SDK records it.
 
+Arc's RPCs cap `eth_getLogs` by block range: rpc.testnet.arc.io at 10,000 blocks, about 85 minutes, and arc-testnet.drpc.org at 100, while a case takes hours. `status` and `courtCase` read their logs in ranges the RPC answers, so plain viem clients are enough. They ask for 10,000 blocks at a time on the escrow's chain and 10,000,000 on the Court's, halve the range while the RPC refuses it, and keep what they read, so polling the same client reads only the new blocks. `logPaging: { maxRange }` and `homeLogPaging: { maxRange }` in the config set the ranges. `logPager`, exported here and from `kleros-x402-sdk/gateway-reader`, reads any other logs the same way.
+
 ```ts
 import { klerosX402GatewayClient } from "kleros-x402-sdk";
 

@@ -24,7 +24,7 @@ import {
 } from "viem";
 import { homeGatewayAbi, klerosGatewayCaptureAuthorizerAbi } from "../src/contractTypes.ts";
 import { findDeployment, type KlerosX402GatewayDeployment } from "../src/deployments.ts";
-import { klerosX402GatewayClient } from "../src/gateway.ts";
+import { klerosX402GatewayClient, type KlerosX402GatewayConfig } from "../src/gateway.ts";
 
 const ARC = "eip155:5042002";
 const arc = findDeployment(ARC) as KlerosX402GatewayDeployment;
@@ -75,7 +75,7 @@ const case216 = {
 
 type RawLog = { address: Address; blockNumber: bigint; topics: [Hex, ...Hex[]]; data: Hex };
 type Call = { address: Address; functionName: string; args?: readonly unknown[]; value?: bigint };
-type LogQuery = { address: Address; event?: AbiEvent; events?: readonly AbiEvent[]; args?: Record<string, unknown>; fromBlock: bigint; strict?: boolean };
+type LogQuery = { address: Address; event?: AbiEvent; events?: readonly AbiEvent[]; args?: Record<string, unknown>; fromBlock: bigint; toBlock?: bigint; strict?: boolean };
 
 /** A log as the contract would emit it: indexed arguments as topics, the others as data. */
 function emitted(abi: Abi, address: Address, eventName: string, args: Record<string, unknown>, blockNumber = 200n): RawLog {
@@ -90,8 +90,13 @@ function emitted(abi: Abi, address: Address, eventName: string, args: Record<str
 }
 const ours = (eventName: string, args: Record<string, unknown>) => emitted(klerosGatewayCaptureAuthorizerAbi, operator, eventName, args);
 
-/** Answers `getLogs` as a node does: address, block range, topic 0 and, for a single event, its indexed arguments. */
-function serveLogs(logs: RawLog[], query: LogQuery) {
+/**
+ * Answers `getLogs` as a node does: address, block range, topic 0 and, for a single event, its indexed arguments. Like
+ * Arc's RPCs, it refuses a range over `cap` blocks, a range to the latest block included.
+ */
+function serveLogs(logs: RawLog[], query: LogQuery, head: bigint, cap: bigint) {
+  const toBlock = query.toBlock ?? head;
+  if (toBlock - query.fromBlock + 1n > cap) throw Object.assign(new Error("RPC Request failed. requested range too large"), { code: -32012 });
   const events = query.events ?? [query.event!];
   const wanted: (Hex | Hex[] | null)[] = query.event
     ? (encodeEventTopics({ abi: [query.event], eventName: query.event.name, args: query.args } as never) as (Hex | Hex[] | null)[])
@@ -99,6 +104,7 @@ function serveLogs(logs: RawLog[], query: LogQuery) {
   const matches = (log: RawLog) =>
     isAddressEqual(log.address, query.address) &&
     log.blockNumber >= query.fromBlock &&
+    log.blockNumber <= toBlock &&
     wanted.every((topic, i) => topic === null || (Array.isArray(topic) ? topic.includes(log.topics[i]) : topic === log.topics[i]));
   return parseEventLogs({ abi: events, logs: logs.filter(matches) as never, strict: query.strict });
 }
@@ -107,6 +113,11 @@ function serveLogs(logs: RawLog[], query: LogQuery) {
 function world() {
   return {
     now: 1_800_000_000n,
+    // The latest blocks, and the eth_getLogs range caps: rpc.testnet.arc.io's on Arc, a capped RPC on Arbitrum Sepolia.
+    head: 40_000n,
+    homeHead: 332_700_000n,
+    logCap: 10_000n,
+    homeLogCap: 50_000n,
     // status, disputeWindowEnd, authorized, disputed, lockedRefund, disputeID, ruling, agreementURI, captured
     payment: [1, WINDOW_END, 10000n, 0n, 0n, 0n, 0n, "", 0n] as [number, number, bigint, bigint, bigint, bigint, bigint, string, bigint],
     arbitrator: foreignGateway as Address,
@@ -171,10 +182,10 @@ function fakeClients(w: World) {
     },
     async getLogs(query: LogQuery) {
       logQueries.push(query);
-      return serveLogs(w.operatorLogs, query);
+      return serveLogs(w.operatorLogs, query, w.head, w.logCap);
     },
     async getBlock() {
-      return { timestamp: w.now };
+      return { timestamp: w.now, number: w.head };
     },
     async waitForTransactionReceipt({ hash }: { hash: Hex }) {
       return w.receipts.get(hash) ?? { status: "success", logs: [] };
@@ -194,7 +205,11 @@ function fakeClients(w: World) {
     },
     async getLogs(query: LogQuery) {
       homeLogQueries.push(query);
-      return serveLogs(w.homeLogs, query);
+      return serveLogs(w.homeLogs, query, w.homeHead, w.homeLogCap);
+    },
+    async getBlock({ blockTag }: { blockTag: string }) {
+      assert.equal(blockTag, "latest");
+      return { number: w.homeHead };
     },
   };
   const walletClient = {
@@ -216,16 +231,22 @@ function fakeClients(w: World) {
   };
 }
 
-const clientFor = (w: World) => {
+const clientFor = (w: World, config: Pick<KlerosX402GatewayConfig, "logPaging" | "homeLogPaging"> = {}) => {
   const fakes = fakeClients(w);
   const { publicClient, homePublicClient, walletClient } = fakes;
-  return { ...fakes, kleros: klerosX402GatewayClient({ publicClient, homePublicClient, walletClient, deployments }) };
+  return { ...fakes, kleros: klerosX402GatewayClient({ publicClient, homePublicClient, walletClient, deployments, ...config }) };
 };
+
+/** The operator emits an event in a new block on Arc. */
+function emit(w: World, eventName: string, args: Record<string, unknown>) {
+  w.head += 50n;
+  w.operatorLogs.push(emitted(klerosGatewayCaptureAuthorizerAbi, operator, eventName, args, w.head));
+}
 
 // The steps of one dispute, as the contracts on both chains record them.
 function disputed(w: World, disputeID: bigint, amount = 10000n) {
   w.payment = [2, WINDOW_END, 10000n, amount, 0n, disputeID, 0n, "/ipfs/QmTest/agreement.json", 10000n - amount];
-  w.operatorLogs.push(ours("DisputeOpened", { _paymentHash: paymentHash, _disputeID: disputeID, _disputedAmount: amount }));
+  emit(w, "DisputeOpened", { _paymentHash: paymentHash, _disputeID: disputeID, _disputedAmount: amount });
   w.disputeHashes.set(disputeID, dh(disputeID));
   w.disputeData.set(dh(disputeID), [disputeID, false, operator, true, zeroAddress, 2025000000000000000n, 520000000000000000n]);
 }
@@ -234,6 +255,7 @@ function delivered(w: World, disputeID: bigint) {
 }
 function caseCreated(w: World, disputeID: bigint, caseNumber: bigint) {
   w.received.set(dh(disputeID), { ...w.received.get(dh(disputeID))!, created: true });
+  w.homeHead += 1000n;
   w.homeLogs.push(
     emitted(homeGatewayAbi, homeGateway, "CrossChainDisputeIncoming", {
       _arbitrator: klerosCore,
@@ -242,7 +264,7 @@ function caseCreated(w: World, disputeID: bigint, caseNumber: bigint) {
       _arbitrableDisputeID: disputeID,
       _arbitratorDisputeID: caseNumber,
       _templateId: 199n,
-    }, 332600000n),
+    }, w.homeHead),
   );
   w.courtDisputes.set(caseNumber, [8n, homeGateway, 1, false, 0n]);
 }
@@ -264,7 +286,7 @@ function reopened(w: World, disputeID: bigint) {
   executedOnArc(w, disputeID);
   w.pendingRefunds.set(disputeID, dh(disputeID));
   w.payment = [1, REOPENED_END, 10000n, 0n, 0n, disputeID, 0n, w.payment[7], w.payment[8]];
-  w.operatorLogs.push(ours("DisputeCreationFailed", { _paymentHash: paymentHash, _disputeID: disputeID, _newDisputeWindowEnd: REOPENED_END }));
+  emit(w, "DisputeCreationFailed", { _paymentHash: paymentHash, _disputeID: disputeID, _newDisputeWindowEnd: REOPENED_END });
 }
 
 /** Serves `bytes` as cdn.kleros.link would, for any `/ipfs/` path. */
@@ -324,24 +346,32 @@ test("courtCase finds our dispute's case by operator, local ID and chain, and is
   // Before: only the lightbulb's case, local ID 1 too but another arbitrable.
   assert.equal(await kleros.courtCase(1n), undefined);
   // The same operator address on another chain is another contract.
+  w.homeHead += 1000n;
   w.homeLogs.push(
     emitted(homeGatewayAbi, homeGateway, "CrossChainDisputeIncoming", {
       _arbitrator: klerosCore, _arbitrableChainId: 84532n, _arbitrable: operator, _arbitrableDisputeID: 1n, _arbitratorDisputeID: 300n, _templateId: 199n,
-    }, 332590000n),
+    }, w.homeHead),
   );
   assert.equal(await kleros.courtCase(1n), undefined);
   disputed(w, 1n);
   delivered(w, 1n);
   caseCreated(w, 1n, 217n);
-  assert.deepEqual(await kleros.courtCase(1n), { caseNumber: 217n, courtUrl: "https://v2-testnet.kleros.builders/#/cases/217/overview", arbitrator: klerosCore });
-  assert.equal(await kleros.courtCase(1n, { homeFromBlock: 332600001n }), undefined, "the lookup starts where it is told");
-  assert.deepEqual(
-    homeLogQueries.map((q) => [q.address, q.event?.name, q.args, q.fromBlock]),
-    [
-      ...Array(3).fill([homeGateway, "CrossChainDisputeIncoming", { _arbitrable: operator, _arbitrableDisputeID: 1n }, 332549495n]),
-      [homeGateway, "CrossChainDisputeIncoming", { _arbitrable: operator, _arbitrableDisputeID: 1n }, 332600001n],
-    ],
-  );
+  const caseBlock = w.homeHead;
+  const case217 = { caseNumber: 217n, courtUrl: "https://v2-testnet.kleros.builders/#/cases/217/overview", arbitrator: klerosCore };
+  assert.deepEqual(await kleros.courtCase(1n), case217);
+  // Every lookup asks the HomeGateway for our operator and this local ID, from its first block, up to a block.
+  assert.equal(homeLogQueries[0].fromBlock, 332549495n);
+  for (const q of homeLogQueries) {
+    assert.deepEqual([q.address, q.event?.name, q.args], [homeGateway, "CrossChainDisputeIncoming", { _arbitrable: operator, _arbitrableDisputeID: 1n }]);
+    assert.ok(q.toBlock !== undefined && q.fromBlock >= 332549495n && q.toBlock <= caseBlock);
+  }
+  // A case, once found, is not looked up again.
+  const asked = homeLogQueries.length;
+  w.homeHead += 5000n;
+  assert.deepEqual(await kleros.courtCase(1n), case217);
+  assert.equal(homeLogQueries.length, asked);
+  assert.equal(await kleros.courtCase(1n, { homeFromBlock: caseBlock + 1n }), undefined, "the lookup starts where it is told");
+  assert.deepEqual([homeLogQueries.at(-1)!.fromBlock, homeLogQueries.at(-1)!.toBlock], [caseBlock + 1n, w.homeHead]);
 });
 
 test("status follows one dispute from Arc to the Court and back, and settles", async () => {
@@ -431,7 +461,7 @@ test("a case that could not be opened: the failure comes back, the payment reope
   w.now = BigInt(REOPENED_END);
   assert.equal((await kleros.status(paymentHash)).stage, "window-closed");
   w.payment = [4, REOPENED_END, 10000n, 0n, 0n, 7n, 0n, w.payment[7], 10000n];
-  w.operatorLogs.push(ours("CapturedUnchallenged", { _paymentHash: paymentHash, _amount: 6000n }));
+  emit(w, "CapturedUnchallenged", { _paymentHash: paymentHash, _amount: 6000n });
   status = await kleros.status(paymentHash);
   assert.equal(status.stage, "settled");
   assert.equal(status.outcome, "captured");
@@ -476,26 +506,113 @@ test("status without a dispute: window open or closed, then released early, capt
   const { kleros, logQueries } = clientFor(w);
   assert.equal((await kleros.status(otherPayment)).stage, "not-found");
   assert.equal((await kleros.status(paymentHash)).stage, "window-open");
+  assert.equal(logQueries[0].fromBlock, 100n, "the deployment's fromBlock");
+  assert.equal(logQueries.at(-1)!.toBlock, w.head, "up to the block whose time is now");
   w.now = BigInt(WINDOW_END);
   assert.equal((await kleros.status(paymentHash)).stage, "window-closed");
 
   // Another payment's events are not this one's.
-  w.operatorLogs.push(emitted(klerosGatewayCaptureAuthorizerAbi, operator, "PayerAccepted", { _paymentHash: otherPayment, _amount: 1n }));
+  emit(w, "PayerAccepted", { _paymentHash: otherPayment, _amount: 1n });
   w.payment = [4, WINDOW_END, 10000n, 0n, 0n, 0n, 0n, "", 10000n];
   assert.deepEqual(await kleros.status(paymentHash), { stage: "settled", now: w.now, payment: await kleros.payment(paymentHash), failedDisputes: [] });
-  w.operatorLogs.push(ours("PayerAccepted", { _paymentHash: paymentHash, _amount: 10000n }));
-  assert.equal((await kleros.status(paymentHash)).outcome, "released-early");
-  w.operatorLogs.pop();
-  w.operatorLogs.push(ours("CapturedUnchallenged", { _paymentHash: paymentHash, _amount: 10000n }));
-  assert.equal((await kleros.status(paymentHash)).outcome, "captured");
-  w.payment = [5, WINDOW_END, 10000n, 0n, 10000n, 0n, 0n, "", 0n];
-  w.operatorLogs.pop();
-  assert.equal((await kleros.status(paymentHash)).outcome, "refunded");
 
-  assert.ok(logQueries.length > 0);
-  for (const query of logQueries) assert.equal(query.fromBlock, 100n, "the deployment's fromBlock");
-  await kleros.status(paymentHash, { fromBlock: 150n });
-  assert.equal(logQueries.at(-1)?.fromBlock, 150n);
+  // How it was settled, from the logs: each on its own chain.
+  const settled = [
+    ["PayerAccepted", [4, WINDOW_END, 10000n, 0n, 0n, 0n, 0n, "", 10000n], "released-early"],
+    ["CapturedUnchallenged", [4, WINDOW_END, 10000n, 0n, 0n, 0n, 0n, "", 10000n], "captured"],
+    [undefined, [5, WINDOW_END, 10000n, 0n, 10000n, 0n, 0n, "", 0n], "refunded"],
+  ] as const;
+  for (const [eventName, payment, outcome] of settled) {
+    const v = world();
+    v.payment = [...payment];
+    if (eventName) emit(v, eventName, { _paymentHash: paymentHash, _amount: 10000n });
+    assert.equal((await clientFor(v).kleros.status(paymentHash)).outcome, outcome);
+  }
+
+  const fresh = clientFor(world());
+  await fresh.kleros.status(paymentHash, { fromBlock: 35_000n });
+  assert.deepEqual(fresh.logQueries.map((q) => [q.fromBlock, q.toBlock]), [[35_000n, 40_000n]], "the given fromBlock");
+});
+
+/** Reads that the fake RPC answered, in order: within its cap and ending at a block. */
+const answeredReads = (queries: LogQuery[], cap: bigint) => queries.filter((q) => q.toBlock !== undefined && q.toBlock - q.fromBlock + 1n <= cap);
+const assertContiguous = (reads: LogQuery[], from: bigint, to: bigint) => {
+  assert.equal(reads[0].fromBlock, from);
+  assert.equal(reads.at(-1)!.toBlock, to);
+  reads.slice(1).forEach((q, i) => assert.equal(q.fromBlock, reads[i].toBlock! + 1n, "contiguous, no block read twice"));
+};
+
+test("status follows a whole court case through an RPC that caps eth_getLogs at 10,000 blocks, with a plain client", async () => {
+  // rpc.testnet.arc.io refuses ranges over 10,000 blocks, about 85 minutes; a case takes hours. Two failed disputes and
+  // a third one open, their events where the reads meet: the first block, either side of a 10,000-block boundary, the latest.
+  const w = world();
+  const { kleros, logQueries } = clientFor(w);
+  for (const id of [1n, 2n]) {
+    disputed(w, id, 4000n);
+    backOnArc(w, id, 0n, true);
+    reopened(w, id);
+  }
+  disputed(w, 3n, 4000n);
+  w.head = 40_020_000n;
+  const from = w.head - 20_000n;
+  const blocks = [from, from + 9_999n, from + 10_000n, from + 19_999n, w.head];
+  assert.equal(w.operatorLogs.length, blocks.length);
+  w.operatorLogs = w.operatorLogs.map((log, i) => ({ ...log, blockNumber: blocks[i] }));
+
+  const status = await kleros.status(paymentHash, { fromBlock: from });
+  assert.equal(status.stage, "in-court");
+  assert.equal(status.dispute?.disputeID, 3n);
+  assert.deepEqual(status.failedDisputes, [
+    { disputeID: 1n, refund: "claimable" },
+    { disputeID: 2n, refund: "claimable" },
+  ]);
+  assert.deepEqual(answeredReads(logQueries, w.logCap), logQueries, "no read refused, none to the latest block unbounded");
+  assertContiguous(logQueries, from, w.head);
+
+  // Polling: the next read starts after what was kept, the last 64 blocks again.
+  logQueries.length = 0;
+  const before = w.head;
+  w.head += 30n;
+  w.pendingRefunds.delete(1n);
+  assert.deepEqual((await kleros.status(paymentHash, { fromBlock: from })).failedDisputes, [
+    { disputeID: 1n, refund: "claimed" },
+    { disputeID: 2n, refund: "claimable" },
+  ]);
+  assert.deepEqual(logQueries.map((q) => [q.fromBlock, q.toBlock]), [[before - 63n, w.head]]);
+});
+
+test("on arc-testnet.drpc.org's 100-block cap the default range halves to what the RPC answers; logPaging sets it", async () => {
+  for (const logPaging of [undefined, { maxRange: 100n }]) {
+    const w = world();
+    w.logCap = 100n;
+    const { kleros, logQueries } = clientFor(w, { logPaging });
+    disputed(w, 5n);
+    const from = w.head - 20_000n;
+    w.operatorLogs = w.operatorLogs.map((log) => ({ ...log, blockNumber: from + 10_000n }));
+    assert.equal((await kleros.status(paymentHash, { fromBlock: from })).dispute?.disputeID, 5n);
+    const answered = answeredReads(logQueries, w.logCap);
+    assertContiguous(answered, from, w.head);
+    // 10,000 blocks is refused, halved 7 times down to 78; 100 is answered at once.
+    assert.equal(logQueries.length - answered.length, logPaging ? 0 : 7);
+    assert.ok(answered.every((q) => q.toBlock! - q.fromBlock + 1n <= (logPaging ? 100n : 78n)));
+  }
+});
+
+test("courtCase finds a case 700,000 blocks into the HomeGateway's logs through an RPC that caps eth_getLogs", async () => {
+  // About 1.4 million Arbitrum Sepolia blocks since the HomeGateway's first, read through an RPC capped at 50,000.
+  const w = world();
+  const { kleros, homeLogQueries } = clientFor(w);
+  disputed(w, 6n);
+  delivered(w, 6n);
+  w.homeHead = 332_549_495n + 699_999n;
+  caseCreated(w, 6n, 221n);
+  w.homeHead = 332_549_495n + 1_400_000n;
+  assert.equal((await kleros.courtCase(6n))?.caseNumber, 221n);
+  assertContiguous(answeredReads(homeLogQueries, w.homeLogCap), 332_549_495n, w.homeHead);
+  // The same through status, on a reader whose home range is set to the RPC's cap: nothing refused.
+  const capped = clientFor(w, { homeLogPaging: { maxRange: 50_000n } });
+  assert.equal((await capped.kleros.status(paymentHash)).dispute?.caseNumber, 221n);
+  assert.deepEqual(answeredReads(capped.homeLogQueries, w.homeLogCap), capped.homeLogQueries);
 });
 
 test("status needs the home client, and a fromBlock until the deployment records one", async () => {
@@ -515,7 +632,8 @@ test("a case created on Arbitrum whose event is not found from the given block i
   disputed(w, 4n);
   delivered(w, 4n);
   caseCreated(w, 4n, 220n);
-  await assert.rejects(kleros.status(paymentHash, { homeFromBlock: 332600001n }), /no CrossChainDisputeIncoming was found from block 332600001/);
+  const after = w.homeHead + 1n;
+  await assert.rejects(kleros.status(paymentHash, { homeFromBlock: after }), new RegExp(`no CrossChainDisputeIncoming was found from block ${after}`));
 });
 
 test("settle executes the ruling on the ForeignGateway, then the operator's deferred settlement, skipping what is done", async () => {

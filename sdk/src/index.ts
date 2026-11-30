@@ -3,6 +3,16 @@ export { klerosX402Fetch, type KlerosX402BuyerConfig, type KlerosX402Receipt } f
 export { klerosX402Client, pinataPinner, type DisputeArgs, type KlerosX402Config, type Pinner } from "./dispute.ts";
 export { klerosX402GatewayClient, type KlerosX402GatewayClient, type KlerosX402GatewayConfig } from "./gateway.ts";
 export {
+  DEFAULT_HOME_MAX_LOG_RANGE,
+  DEFAULT_MAX_LOG_RANGE,
+  logPager,
+  type KlerosX402BlockSource,
+  type KlerosX402LogPager,
+  type KlerosX402LogPaging,
+  type KlerosX402LogQuery,
+  type KlerosX402LogRead,
+} from "./logs.ts";
+export {
   klerosX402GatewayReader,
   type KlerosX402DisputeProgress,
   type KlerosX402DisputeStep,
