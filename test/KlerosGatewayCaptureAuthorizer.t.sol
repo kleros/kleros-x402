@@ -368,6 +368,38 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
         });
     }
 
+    /// @dev The live ForeignGateway reverts `ExtraDataTooLong` in `createDispute` past 1024 bytes: an operator with
+    ///      longer extra data could never open a dispute, so it is not deployed.
+    function test_constructor_revert_extraDataTooLong() public {
+        bytes memory tooLong = bytes.concat(extraData, new bytes(1025 - extraData.length));
+        vm.expectRevert(
+            KlerosGatewayCaptureAuthorizer.ExtraDataTooLong.selector
+        );
+        new KlerosGatewayCaptureAuthorizer({
+            _escrow: escrow,
+            _arbitrator: gateway,
+            _arbitratorExtraData: tooLong,
+            _disputeWindow: DISPUTE_WINDOW,
+            _arbitrationBuffer: ARBITRATION_BUFFER,
+            _refuseToArbitrateCapturesToMerchant: true,
+            _governor: governor,
+            _templateId: TEMPLATE_ID,
+            _templateUri: TEMPLATE_URI
+        });
+    }
+
+    /// @dev 1024 bytes is the gateway's limit, and accepted: a dispute opens and relays with them.
+    function test_constructor_acceptsExtraDataAtLimit() public {
+        extraData = bytes.concat(extraData, new bytes(1024 - extraData.length));
+        ca = _deploy(true);
+        assertEq(ca.arbitratorExtraData().length, 1024);
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _authorize();
+        uint256 disputeID = _dispute(paymentInfo, AMOUNT);
+        (, , bytes memory disputeExtraData, bool relayed, , , , , ) = gateway.disputes(disputeID);
+        assertEq(disputeExtraData, extraData);
+        assertTrue(relayed);
+    }
+
     // ************************************* //
     // *            authorize              * //
     // ************************************* //

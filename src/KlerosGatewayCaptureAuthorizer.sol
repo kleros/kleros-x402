@@ -65,6 +65,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     uint256 private constant RULING_OPTIONS = 2; // The number of ruling options.
     uint256 private constant MAX_DISPUTE_WINDOW = type(uint32).max; // About 136 years: keeps `block.timestamp + disputeWindow` far inside uint48.
     uint256 private constant MAX_TEMPLATE_URI_LENGTH = 1024; // The ForeignGateway's limit: a longer URI would make every relay, so every dispute, revert.
+    uint256 private constant MAX_EXTRA_DATA_LENGTH = 1024; // The ForeignGateway's limit: longer extra data would make every createDispute, so every dispute, revert.
 
     AuthCaptureEscrow public immutable escrow; // The commerce-payments escrow holding the funds.
     IForeignGateway public immutable arbitrator; // The Veashi ForeignGateway on this chain, relaying disputes to the Kleros Court on its home chain.
@@ -89,6 +90,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     /// @param _escrow The commerce-payments escrow.
     /// @param _arbitrator The Veashi ForeignGateway on this chain.
     /// @param _arbitratorExtraData Extra data for the arbitrator: court, number of jurors, dispute kit on the home chain.
+    ///        At most 1024 bytes, as the ForeignGateway accepts.
     /// @param _disputeWindow How long the payer may dispute after authorization. Changeable by the governor.
     /// @param _arbitrationBuffer Minimum time reserved after the dispute window for arbitration and ruling execution.
     /// @param _refuseToArbitrateCapturesToMerchant Whether ruling 0 is treated as a merchant win (true) or a payer win (false).
@@ -113,6 +115,10 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
         require(
             bytes(_templateUri).length <= MAX_TEMPLATE_URI_LENGTH,
             TemplateUriTooLong()
+        );
+        require(
+            _arbitratorExtraData.length <= MAX_EXTRA_DATA_LENGTH,
+            ExtraDataTooLong()
         );
         escrow = _escrow;
         arbitrator = _arbitrator;
@@ -688,5 +694,6 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     error NotCurrentDispute(uint256 _disputeID, uint256 _currentDisputeID);
     error InvalidDisputeWindow(uint256 _disputeWindow);
     error TemplateUriTooLong();
+    error ExtraDataTooLong();
     error ChargeDisabled();
 }
