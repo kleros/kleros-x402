@@ -14,7 +14,7 @@ import {
 } from "viem";
 import { AGREEMENT_FILE_NAME } from "./agreement.ts";
 import { STATUS, arbitratorAbi, klerosCaptureAuthorizerAbi } from "./contractTypes.ts";
-import { deploymentFor } from "./deployments.ts";
+import { deploymentFor, findDeployment } from "./deployments.ts";
 
 /** Pins `file` under `name` and returns the URI the Court resolves, e.g. `/ipfs/<cid>`. */
 export type Pinner = (file: Uint8Array<ArrayBuffer>, name: string) => Promise<string>;
@@ -66,8 +66,9 @@ const hashesToSalt = (file: Uint8Array, salt: bigint) => hexToBigInt(keccak256(f
 /**
  * The agreement URI to put on chain: "" for none; else the Court URI of a file that hashes to the payment's salt,
  * checked on the local file before pinning and on the pinned file after reading it back, as jurors will.
+ * Shared with the gateway client.
  */
-async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Promise<bigint>): Promise<string> {
+export async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Promise<bigint>): Promise<string> {
   const alreadyPinned = "agreementURI" in args;
   // No agreement.
   if (alreadyPinned && args.agreementURI === "") return "";
@@ -94,7 +95,12 @@ export function klerosX402Client(config: KlerosX402Config) {
   if (walletClient && walletClient.chain.id !== publicClient.chain.id) {
     throw new Error(`walletClient is on chain ${walletClient.chain.id}, publicClient on ${publicClient.chain.id}`);
   }
-  const { operator, courtUrl } = deploymentFor(`eip155:${publicClient.chain.id}`);
+  const network = `eip155:${publicClient.chain.id}`;
+  // A gateway network's operator has another ABI, and its dispute IDs are not Court case numbers.
+  if (findDeployment(network)?.kind === "gateway") {
+    throw new Error(`Kleros x402 on ${network} goes through a ForeignGateway: use klerosX402GatewayClient`);
+  }
+  const { operator, courtUrl } = deploymentFor(network);
   const contract = { address: operator, abi: klerosCaptureAuthorizerAbi } as const;
   const wallet = () => {
     if (!walletClient) throw new Error("walletClient is required to send transactions");

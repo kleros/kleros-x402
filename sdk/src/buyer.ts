@@ -14,7 +14,7 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import type { PaymentPayload, PaymentRequired, PaymentRequirements, SettleResponse } from "@x402/core/types";
 import { AGREEMENT_FILE_NAME, buildAgreementFile } from "./agreement.ts";
 import { evmChainId, paymentHash, payerAgnosticPaymentHash } from "./paymentInfo.ts";
-import { deploymentFor, findDeployment } from "./deployments.ts";
+import { deploymentFor, findDeployment, type KlerosX402Deployments } from "./deployments.ts";
 
 const PAYMENT_REQUIRED_HEADER = "PAYMENT-REQUIRED";
 const PAYMENT_SIGNATURE_HEADER = "PAYMENT-SIGNATURE";
@@ -36,6 +36,8 @@ export interface KlerosX402BuyerConfig {
   maxTimeoutSeconds?: number;
   /** Defaults to the global `fetch`. */
   fetch?: typeof globalThis.fetch;
+  /** Our contracts by network, used before the SDK's own: for an operator deployed after this SDK version. */
+  deployments?: KlerosX402Deployments;
 }
 
 type KlerosX402Offer = PaymentRequirements & { extra: AuthCaptureExtra };
@@ -69,11 +71,12 @@ function isAuthCaptureOffer(r: PaymentRequirements): r is KlerosX402Offer {
  * Our operator and the escrow it was deployed against, custom operator, EIP-3009 (the x402 default when absent),
  * escrow flow with deferred capture (our contract reverts `charge`), salt binding off (our salt is the agreement hash).
  */
-function intoKlerosX402Deployment(r: KlerosX402Offer): boolean {
+function intoKlerosX402Deployment(config: KlerosX402BuyerConfig, r: KlerosX402Offer): boolean {
   const { extra } = r;
-  const deployment = findDeployment(r.network);
+  const deployment = findDeployment(r.network, config.deployments);
   return (
     deployment !== undefined &&
+    isNonZeroAddress(deployment.operator) && // A network whose operator is not deployed yet takes no payment.
     extra.operatorType === "custom" &&
     (extra.assetTransferMethod ?? "eip3009") === "eip3009" &&
     extra.paymentFlow === "escrow" &&
@@ -87,7 +90,7 @@ function intoKlerosX402Deployment(r: KlerosX402Offer): boolean {
 
 /** The offer this buyer is willing to pay. */
 function acceptable(config: KlerosX402BuyerConfig, r: PaymentRequirements): r is KlerosX402Offer {
-  return withinBuyerLimits(config, r) && isAuthCaptureOffer(r) && intoKlerosX402Deployment(r);
+  return withinBuyerLimits(config, r) && isAuthCaptureOffer(r) && intoKlerosX402Deployment(config, r);
 }
 
 export function selectRequirements(config: KlerosX402BuyerConfig, paymentRequired: PaymentRequired): KlerosX402Offer {
@@ -112,7 +115,7 @@ export async function createPayment(
   salt: Hex,
 ): Promise<KlerosX402Payment> {
   const { extra } = requirements;
-  const { authCaptureEscrow, tokenCollector } = deploymentFor(requirements.network);
+  const { authCaptureEscrow, tokenCollector } = deploymentFor(requirements.network, config.deployments);
   const chainId = evmChainId(requirements.network);
   const preApprovalExpiry = Math.floor(Date.now() / 1000) + requirements.maxTimeoutSeconds;
   const paymentInfo: AuthCapturePaymentInfo = {
