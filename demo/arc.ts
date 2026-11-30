@@ -3,8 +3,18 @@
  * Arbitrum, the case, ruled, back on Arc, settled), and claim the juror fees of a case Arbitrum could not open.
  * Everything here goes through the SDK's `klerosX402GatewayClient`.
  */
-import type { DisputeArgs, KlerosX402GatewayClient, KlerosX402LogRange, KlerosX402PaymentStatus } from "kleros-x402-sdk";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  DeliveryDisputeArgs,
+  FolderPinner,
+  GatewayDisputeArgs,
+  KlerosX402GatewayClient,
+  KlerosX402LogRange,
+  KlerosX402PaymentStatus,
+} from "kleros-x402-sdk";
 import { formatUnits, type Hex } from "viem";
+import { DELIVERED_FILE } from "./shop.ts";
 
 /** The client calls the flows make. */
 export type ArcClient = Pick<KlerosX402GatewayClient, "dispute" | "status" | "settle" | "claimRefund">;
@@ -21,12 +31,28 @@ const date = (seconds: number | bigint) => new Date(Number(seconds) * 1000).toIS
 const reason = (error: unknown) =>
   ((error as { shortMessage?: string }).shortMessage ?? (error instanceof Error ? error.message : String(error))).split("\n")[0];
 
-/** Payer only. Pins the agreement, pays the arbitration cost in native USDC and sends the dispute to Arbitrum. */
-export async function openDispute(client: Pick<ArcClient, "dispute">, args: DisputeArgs, log: Log) {
+/**
+ * The dispute on Arc: the agreement and the file the buyer kept, `<dir>/<paymentHash>/delivered.png`, pinned together as
+ * one folder, whose URI the payment records for jurors.
+ */
+export function deliveryDispute(dir: string, paymentHash: Hex, disputedAmount: bigint, pinFolder: FolderPinner): DeliveryDisputeArgs {
+  const deliveredFile = join(dir, paymentHash, DELIVERED_FILE);
+  if (!existsSync(deliveredFile)) {
+    throw new Error(`No delivered file at ${deliveredFile}: on Arc, npm run buy and npm run demo keep the file received`);
+  }
+  return { paymentHash, disputedAmount, agreementDir: dir, deliveredFile, pinFolder };
+}
+
+/**
+ * Payer only. Pins the agreement, with the delivered file when given, pays the arbitration cost in native USDC and
+ * sends the dispute to Arbitrum.
+ */
+export async function openDispute(client: Pick<ArcClient, "dispute">, args: GatewayDisputeArgs, log: Log) {
   const opened = await client.dispute(args);
+  const pinned = "pinFolder" in args ? `agreement and delivered file ${opened.agreementURI}` : `agreement ${opened.agreementURI || "none"}`;
   log(
     `dispute ${opened.disputeID} opened in ${opened.hash}: ${opened.disputedAmount} disputed, ` +
-      `arbitration cost ${formatUnits(opened.arbitrationCost, 18)} USDC, agreement ${opened.agreementURI || "none"}`,
+      `arbitration cost ${formatUnits(opened.arbitrationCost, 18)} USDC, ${pinned}`,
   );
   log("waiting for the case on Arbitrum");
   return opened;

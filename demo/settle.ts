@@ -1,7 +1,7 @@
 /** The calls on the operator while a payment is in escrow, from the command line. */
-import { pinataPinner } from "kleros-x402-sdk";
+import { pinataFolderPinner, pinataPinner } from "kleros-x402-sdk";
 import type { Hex } from "viem";
-import { claimRefunds, describe, follow, openDispute } from "./arc.ts";
+import { claimRefunds, deliveryDispute, describe, follow, openDispute } from "./arc.ts";
 import { buyerKey, DIR, gateway, kleros, merchantKey } from "./clients.ts";
 import { onArc } from "./network.ts";
 
@@ -9,7 +9,7 @@ const USAGE = `usage: npm run settle -- <action> <paymentHash> [amount]   amount
   payment                   read the payment
   payerAccept               payer: release the payment to the merchant
   merchantRefund <amount>   merchant: raise the total refunded to <amount>
-  dispute <amount>          payer: dispute <amount>, pinning the agreement from ./payments
+  dispute <amount>          payer: dispute <amount>, pinning the agreement from ./payments; on Arc, with the delivered file
   captureIfUnchallenged     anyone, once the window closed without a dispute
   executeRuling             anyone, for a ruling the arbitrator could not settle itself
 On Arc, also:
@@ -39,7 +39,7 @@ const courtActions: Record<string, (client: CourtClient) => Promise<unknown>> = 
 };
 // Arc: the dispute returns the local dispute ID, the Court case comes later; the rest follows it there and back.
 const arcActions: Record<string, (arc: Arc) => Promise<unknown>> = {
-  dispute: (arc) => openDispute(arc.client, disputeArgs(), log),
+  dispute: (arc) => openDispute(arc.client, deliveryDispute(DIR, hash, BigInt(amount), pinataFolderPinner(process.env.PINATA_JWT!)), log),
   status: async (arc) => {
     const status = await arc.client.status(hash, await arc.range(hash));
     log(describe(status));

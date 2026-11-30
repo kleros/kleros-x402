@@ -1,7 +1,7 @@
 /** One demo scenario per call: a purchase, then its settlement path. */
-import { pinataPinner } from "kleros-x402-sdk";
+import { pinataFolderPinner, pinataPinner } from "kleros-x402-sdk";
 import type { Hex } from "viem";
-import { follow, openDispute } from "./arc.ts";
+import { deliveryDispute, follow, openDispute } from "./arc.ts";
 import { buy, buyerKey, DIR, gateway, kleros, merchantKey } from "./clients.ts";
 import { onArc } from "./network.ts";
 import { keepDelivery } from "./shop.ts";
@@ -40,9 +40,10 @@ async function main(): Promise<void> {
     console.log({ action, tx, status });
   };
 
-  /** On Arc: opens the dispute, then follows it to its end. */
+  /** On Arc: opens the dispute, pinning the agreement with the delivered file kept above, then follows it to its end. */
   const disputeOnArc = async (disputedAmount: bigint) => {
-    await openDispute(arc!.client, { paymentHash, disputedAmount, agreementDir: DIR, pin: pinataPinner(process.env.PINATA_JWT!) }, console.log);
+    const args = deliveryDispute(DIR, paymentHash, disputedAmount, pinataFolderPinner(process.env.PINATA_JWT!));
+    await openDispute(arc!.client, args, console.log);
     await follow(arc!.client, paymentHash, { range: await arc!.range(paymentHash), mined: arc!.mined, log: console.log });
   };
 

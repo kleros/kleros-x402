@@ -25,8 +25,8 @@ import {
   type Transport,
   type WalletClient,
 } from "viem";
-import { claimRefunds, describe, follow, openDispute, type ArcClient } from "../arc.ts";
-import { LIT_BULB, offerDescription, offeredSha256, sha256 } from "../shop.ts";
+import { claimRefunds, deliveryDispute, describe, follow, openDispute, type ArcClient } from "../arc.ts";
+import { CRACKED_BULB, LIT_BULB, keepDelivery, offerDescription, offeredSha256, sha256 } from "../shop.ts";
 
 const ARC = "eip155:5042002";
 const operator: Address = "0x7777777777777777777777777777777777777777";
@@ -218,13 +218,15 @@ test("describe says how a settled payment ended, and ruling 0 is the merchant's"
 // The dispute through the SDK's gateway client itself, its chain mocked, and the pinner.
 const disputeOpenedEvent = parseAbiItem("event DisputeOpened(bytes32 indexed _paymentHash, uint256 indexed _disputeID, uint120 _disputedAmount)");
 
-test("openDispute pins the buyer's agreement, which names the lit bulb, pays the gateway's cost and reports the local ID", async (t) => {
-  // The buyer's folder as klerosX402Fetch leaves it, the 402 bytes verbatim in the agreement.
+test("openDispute pins the buyer's agreement and the cracked bulb received as one folder, pays the gateway's cost and reports the local ID", async (t) => {
+  // The buyer's folder as klerosX402Fetch and the buyer script leave it: the 402 bytes verbatim in the agreement, the file received.
   const dir = mkdtempSync(join(tmpdir(), "kleros-x402-arc-"));
   const offer = JSON.stringify({ x402Version: 2, resource: { url: "http://localhost:4021/bulb.png", description: offerDescription(sha256(readFileSync(LIT_BULB))), mimeType: "image/png" } });
   const agreement = Buffer.from(`{"nonce":"0x${"01".repeat(32)}","paymentRequired":${offer}}`);
   mkdirSync(join(dir, paymentHash));
   writeFileSync(join(dir, paymentHash, "agreement.json"), agreement);
+  const cracked = readFileSync(CRACKED_BULB);
+  assert.equal(keepDelivery(dir, paymentHash, cracked).verdict, "wrong file");
 
   const arbitrationCost = 2_545_000_000_000_000_000n;
   const extraData = encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }, { type: "uint256" }], [8n, 3n, 1n]);
@@ -252,28 +254,52 @@ test("openDispute pins the buyer's agreement, which names the lit bulb, pays the
   } as unknown as WalletClient<Transport, Chain, Account>;
   const client = klerosX402GatewayClient({ publicClient, walletClient, deployments: withOperator(ARC, operator, 40_000_000n) });
 
-  const pinned: { file: Uint8Array; name: string }[] = [];
-  const pin = async (file: Uint8Array, name: string) => (pinned.push({ file, name }), "/ipfs/QmAgreement");
-  // The SDK reads the pin back through the Court's IPFS gateway, as jurors will.
+  // The pinner and the Court's IPFS gateway, mocked: the folder's files by path.
+  const pinned = new Map<string, Uint8Array>();
+  const pinFolder = async (files: { name: string; file: Uint8Array }[]) => {
+    for (const { name, file } of files) pinned.set(`/ipfs/QmFolder/${name}`, file);
+    return "/ipfs/QmFolder";
+  };
   const realFetch = globalThis.fetch;
   t.after(() => (globalThis.fetch = realFetch));
   const read: string[] = [];
-  globalThis.fetch = async (input) => (read.push(String(input)), new Response(Buffer.from(pinned[0].file)));
+  globalThis.fetch = async (input) => {
+    read.push(String(input));
+    const file = pinned.get(String(input).replace("https://cdn.kleros.link", ""));
+    return file ? new Response(Buffer.from(file)) : new Response("not found", { status: 404 });
+  };
 
   const lines: string[] = [];
-  const opened = await openDispute(client, { paymentHash, disputedAmount: 10000n, agreementDir: dir, pin }, (line) => lines.push(line));
+  const opened = await openDispute(client, deliveryDispute(dir, paymentHash, 10000n, pinFolder), (line) => lines.push(line));
 
-  assert.equal(pinned.length, 1);
-  assert.equal(pinned[0].name, "agreement.json");
-  assert.deepEqual(Buffer.from(pinned[0].file), agreement, "the agreement as the buyer kept it");
-  assert.equal(offeredSha256(pinned[0].file), sha256(readFileSync(LIT_BULB)), "jurors find the offered file's hash in it");
-  assert.deepEqual(read, ["https://cdn.kleros.link/ipfs/QmAgreement"]);
+  assert.deepEqual([...pinned.keys()], ["/ipfs/QmFolder/agreement.json", "/ipfs/QmFolder/delivered.png"]);
+  assert.deepEqual(Buffer.from(pinned.get("/ipfs/QmFolder/agreement.json")!), agreement, "the agreement as the buyer kept it");
+  assert.deepEqual(Buffer.from(pinned.get("/ipfs/QmFolder/delivered.png")!), cracked, "the file the buyer received");
+  // A juror's check on the folder: the SHA-256 the offer states, against the delivered file's.
+  assert.equal(offeredSha256(pinned.get("/ipfs/QmFolder/agreement.json")!), sha256(readFileSync(LIT_BULB)));
+  assert.notEqual(sha256(pinned.get("/ipfs/QmFolder/delivered.png")!), sha256(readFileSync(LIT_BULB)));
+  assert.deepEqual(read, ["https://cdn.kleros.link/ipfs/QmFolder/agreement.json", "https://cdn.kleros.link/ipfs/QmFolder/delivered.png"]);
   assert.deepEqual(writes.map(({ functionName, args, value }) => ({ functionName, args, value })), [
-    { functionName: "dispute", args: [paymentHash, 10000n, "/ipfs/QmAgreement"], value: arbitrationCost },
+    { functionName: "dispute", args: [paymentHash, 10000n, "/ipfs/QmFolder"], value: arbitrationCost },
   ]);
   assert.equal(opened.disputeID, 3n);
   assert.deepEqual(lines, [
-    `dispute 3 opened in ${tx(5)}: 10000 disputed, arbitration cost 2.545 USDC, agreement /ipfs/QmAgreement`,
+    `dispute 3 opened in ${tx(5)}: 10000 disputed, arbitration cost 2.545 USDC, agreement and delivered file /ipfs/QmFolder`,
     "waiting for the case on Arbitrum",
   ]);
+});
+
+test("a dispute on Arc needs the delivered file the buyer kept", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kleros-x402-arc-"));
+  const pinFolder = async () => "/ipfs/QmFolder";
+  assert.throws(() => deliveryDispute(dir, paymentHash, 1n, pinFolder), /No delivered file at .*delivered\.png/);
+  mkdirSync(join(dir, paymentHash));
+  writeFileSync(join(dir, paymentHash, "delivered.png"), "png");
+  assert.deepEqual(deliveryDispute(dir, paymentHash, 1n, pinFolder), {
+    paymentHash,
+    disputedAmount: 1n,
+    agreementDir: dir,
+    deliveredFile: join(dir, paymentHash, "delivered.png"),
+    pinFolder,
+  });
 });
