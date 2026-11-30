@@ -329,8 +329,9 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     /// @notice Give a ruling for a dispute. Only callable by the ForeignGateway, from its `executeRuling`.
     /// @dev Records the ruling, then tries to settle it in the same transaction. Only the payment's current dispute,
     ///      while Disputed, can be ruled; past these checks this function never reverts. The gateway calls it with no
-    ///      try/catch, so a revert would only make its `executeRuling` revert until retried, but a settlement failure
-    ///      is better recorded: it is emitted and left to the permissionless `executeRuling` here.
+    ///      try/catch: a revert would revert the gateway's `executeRuling`, and a settlement that keeps failing would
+    ///      leave the ruling unrecorded. So a failed settlement is emitted and left to the permissionless
+    ///      `executeRuling` here.
     /// @param _disputeID The ForeignGateway's local dispute ID.
     /// @param _ruling Ruling given by the arbitrator.
     function rule(uint256 _disputeID, uint256 _ruling) external {
