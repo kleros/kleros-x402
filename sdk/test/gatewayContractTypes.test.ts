@@ -11,24 +11,28 @@ const repo = join(import.meta.dirname, "..", "..");
 type Param = { name?: string; type: string; indexed?: boolean; components?: readonly Param[] };
 type AbiEntry = { type: string; name?: string; stateMutability?: string; inputs?: readonly Param[]; outputs?: readonly Param[] };
 const param = (p: Param): unknown => ({ name: p.name ?? "", type: p.type, indexed: p.indexed ?? false, components: p.components?.map(param) ?? null });
-const shape = (e: AbiEntry) => ({
+/** A parameter's type alone: what encodes and decodes, whatever the source names it. */
+const typeOf = (p: Param): unknown => ({ type: p.type, indexed: p.indexed ?? false, components: p.components?.map(typeOf) ?? null });
+const shape = (e: AbiEntry, ofParam: (p: Param) => unknown = param) => ({
   type: e.type,
   name: e.name,
   stateMutability: e.stateMutability ?? null,
-  inputs: e.inputs?.map(param) ?? [],
-  outputs: e.outputs?.map(param) ?? [],
+  inputs: e.inputs?.map(ofParam) ?? [],
+  outputs: e.outputs?.map(ofParam) ?? [],
 });
+/** Names and types, as the frozen interface declares them; or types only, for a contract's own getters. */
+const typesOnly = (e: AbiEntry) => shape(e, typeOf);
 const artifact = (name: string) => join(repo, "out", `${name}.sol`, `${name}.json`);
 const load = (name: string) => (JSON.parse(readFileSync(artifact(name), "utf8")) as { abi: AbiEntry[] }).abi;
 const entries = (abi: readonly AbiEntry[]) => abi.filter((e) => e.type === "function" || e.type === "event");
 
-/** Fails on the first entry of `ours` that no entry of `theirs` with its type and name matches. */
-function assertAllIn(ours: readonly AbiEntry[], theirs: readonly AbiEntry[], label: string) {
+/** Fails on the first entry of `ours` that no entry of `theirs` with its type and name matches, compared by `compare`. */
+function assertAllIn(ours: readonly AbiEntry[], theirs: readonly AbiEntry[], label: string, compare: (e: AbiEntry) => unknown = shape) {
   for (const entry of ours) {
-    const candidates = theirs.filter((e) => e.type === entry.type && e.name === entry.name).map(shape);
+    const candidates = theirs.filter((e) => e.type === entry.type && e.name === entry.name).map((e) => compare(e));
     assert.ok(
-      candidates.some((candidate) => isDeepStrictEqual(candidate, shape(entry))),
-      `${entry.type} ${entry.name} differs from ${label}:\n${JSON.stringify(shape(entry))}\n${label}:\n${JSON.stringify(candidates)}`,
+      candidates.some((candidate) => isDeepStrictEqual(candidate, compare(entry))),
+      `${entry.type} ${entry.name} differs from ${label}:\n${JSON.stringify(compare(entry))}\n${label}:\n${JSON.stringify(candidates)}`,
     );
   }
 }
@@ -53,9 +57,20 @@ test("payments is KlerosCaptureAuthorizer's getter with capturedAmount appended,
   assertAllIn([getAbiItem({ abi: klerosGatewayCaptureAuthorizerAbi, name: "getCaseData" })], original, "KlerosCaptureAuthorizer");
 });
 
+// By types: the frozen interface's names are checked above, and a public mapping's getter takes the names of the
+// contract's mapping (`disputeToPayment(uint256 disputeID) returns (bytes32 paymentHash)`), not the interface's.
 test("every gateway operator ABI entry matches the built contract, once it is in this tree", (t) => {
   if (!existsSync(artifact("KlerosGatewayCaptureAuthorizer"))) return t.skip("no KlerosGatewayCaptureAuthorizer artifact yet");
-  assertAllIn(entries(klerosGatewayCaptureAuthorizerAbi), load("KlerosGatewayCaptureAuthorizer"), "KlerosGatewayCaptureAuthorizer");
+  assertAllIn(entries(klerosGatewayCaptureAuthorizerAbi), load("KlerosGatewayCaptureAuthorizer"), "KlerosGatewayCaptureAuthorizer", typesOnly);
+});
+
+test("the comparison by types still tells a type apart, and ignores only names", () => {
+  const built = [{ type: "function", name: "disputeToPayment", stateMutability: "view", inputs: [{ name: "disputeID", type: "uint256" }], outputs: [{ name: "paymentHash", type: "bytes32" }] }];
+  const renamed = [{ ...built[0], inputs: [{ name: "_disputeID", type: "uint256" }], outputs: [{ name: "", type: "bytes32" }] }];
+  assertAllIn(renamed, built, "built", typesOnly);
+  assert.throws(() => assertAllIn(renamed, built, "built"), /differs from built/, "by names, as the frozen interface is compared");
+  assert.throws(() => assertAllIn([{ ...renamed[0], inputs: [{ name: "_disputeID", type: "uint248" }] }], built, "built", typesOnly), /differs from built/);
+  assert.throws(() => assertAllIn([{ ...renamed[0], stateMutability: "nonpayable" }], built, "built", typesOnly), /differs from built/);
 });
 
 test("the ForeignGateway calls of the frozen IForeignGateway match its artifact", (t) => {
