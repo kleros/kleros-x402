@@ -97,11 +97,10 @@ linked file does not match the agreement hash, the payer also submits the
    with `sha256sum delivered.png`, and compare the result with the SHA-256 the
    offer states. If they match, the payer's own claim is that the offered
    image was delivered: vote **Pay the merchant**.
-3. If they differ, or the payer claims nothing was delivered, judge the
-   payer's claim: the delivered file is what the payer says it received, and
-   the payer could have pinned any file. If the evidence on the case shows the
-   merchant delivered the offered image, vote **Pay the merchant**. Otherwise
-   vote **Refund the payer**.
+3. If they differ, judge the payer's claim: the delivered file is what the
+   payer says it received, and the payer could have pinned any file. If the
+   evidence on the case shows the merchant delivered the offered image, vote
+   **Pay the merchant**. Otherwise vote **Refund the payer**.
 4. The payer bears the burden of proof: if no delivered file is pinned and the
    evidence does not establish which file was delivered, or that it differs
    from the offer, vote **Pay the merchant**.

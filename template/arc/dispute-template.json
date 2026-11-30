@@ -19,7 +19,7 @@
       "description": "Only for a malformed dispute. In this deployment a refusal is settled like Pay the merchant."
     }
   ],
-  "policyURI": "/ipfs/QmNcPBAdjK24BMMio91FtDGfnB9on3XoTUAt6pD27tbYcA",
+  "policyURI": "/ipfs/QmP7XstegthZJyR94dqU8KexkFWTAuV3Ct1HaQLihqPtWF",
   "arbitratorChainID": "421614",
   "arbitratorAddress": "0xE8442307d36e9bf6aB27F1A009F95CE8E11C3479",
   "lang": "en_US",

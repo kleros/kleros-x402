@@ -28,10 +28,10 @@ The mappings must be `[]`, not empty: the Court fills its own values into the te
 
 ## Registering it
 
-1. **Pin the policy.** `policyURI` is `/ipfs/QmNcPBAdjK24BMMio91FtDGfnB9on3XoTUAt6pD27tbYcA`, the CIDv0 of `policy.md` as `ipfs add --cid-version 0` computes it; it resolves only once the file is pinned. Pin `policy.md` unchanged, then check it is served:
+1. **Pin the policy.** `policyURI` is `/ipfs/QmP7XstegthZJyR94dqU8KexkFWTAuV3Ct1HaQLihqPtWF`, the CIDv0 of `policy.md` as `ipfs add --cid-version 0` computes it; it resolves only once the file is pinned. Pin `policy.md` unchanged, then check it is served:
 
    ```bash
-   curl -s https://cdn.kleros.link/ipfs/QmNcPBAdjK24BMMio91FtDGfnB9on3XoTUAt6pD27tbYcA | diff - template/arc/policy.md
+   curl -s https://cdn.kleros.link/ipfs/QmP7XstegthZJyR94dqU8KexkFWTAuV3Ct1HaQLihqPtWF | diff - template/arc/policy.md
    ```
 
    If the pinning service returns another CID (Pinata's Files API returns a CIDv1), put that one in `policyURI` instead. Any change to `policy.md` changes the CID.
