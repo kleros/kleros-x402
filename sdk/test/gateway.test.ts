@@ -368,7 +368,7 @@ test("the delivered file is pinned as delivered plus its own extension, whatever
   assert.equal(DELIVERED_FILE_STEM, "delivered");
   assert.equal(deliveredFileName("/payments/0xabc/delivered.png"), "delivered.png");
   assert.equal(deliveredFileName("bulb from the shop.png"), "delivered.png");
-  assert.equal(deliveredFileName("photo.PNG"), "delivered.PNG");
+  assert.equal(deliveredFileName("photo.PNG"), "delivered.png", "the path the juror text gives");
   assert.equal(deliveredFileName("archive.tar.gz"), "delivered.gz");
   assert.equal(deliveredFileName("agreement.json"), "delivered.json", "never the agreement's name");
   assert.equal(deliveredFileName("README"), "delivered");

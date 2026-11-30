@@ -111,16 +111,16 @@ export async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Pr
 export const DELIVERED_FILE_STEM = "delivered";
 
 /**
- * The name the delivered file is pinned under: `delivered` plus the file's own extension, whatever the payer called
- * it locally (`photo.PNG` is pinned as `delivered.PNG`, a file with no extension as `delivered`). The extension must
- * be one a URI path carries as it is.
+ * The name the delivered file is pinned under: `delivered` plus the file's own extension in lower case, whatever the
+ * payer called it locally (`photo.PNG` is pinned as `delivered.png`, the path the juror text gives, and a file with no
+ * extension as `delivered`). The extension must be one a URI path carries as it is.
  */
 export function deliveredFileName(deliveredFile: string): string {
   const extension = extname(basename(deliveredFile));
   if (!/^(\.[A-Za-z0-9]{1,16})?$/.test(extension)) {
     throw new Error(`The delivered file cannot be pinned with the extension ${JSON.stringify(extension)}: use letters and digits only, e.g. .png`);
   }
-  return `${DELIVERED_FILE_STEM}${extension}`;
+  return `${DELIVERED_FILE_STEM}${extension.toLowerCase()}`;
 }
 
 /**
