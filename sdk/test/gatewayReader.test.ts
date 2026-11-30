@@ -26,8 +26,16 @@ test("the gateway reader, what a web page imports to follow a payment, loads vie
     modules: ["contractTypes.ts", "deployments.ts", "gatewayReader.ts", "logs.ts"],
     packages: ["viem"],
   });
-  // The client does load Node: it reads and pins the agreement file.
-  assert.ok(importGraph("gateway.ts").packages.some((name) => name.startsWith("node:")));
+});
+
+test("the whole SDK loads nothing of Node at import time: a web page can buy, dispute and follow", () => {
+  const { modules, packages } = importGraph("index.ts");
+  assert.ok(modules.includes("local.ts") && modules.includes("buyer.ts") && modules.includes("gateway.ts"));
+  assert.deepEqual(packages.filter((name) => name.startsWith("node:")), []);
+  // Node's file access is loaded on first use of a path option, never by a static import.
+  const local = readFileSync(join(src, "local.ts"), "utf8");
+  assert.match(local, /import\("node:fs"\)/);
+  for (const file of modules) assert.doesNotMatch(readFileSync(join(src, file), "utf8"), /\bBuffer\./, `${file} uses Node's Buffer`);
 });
 
 test("the package exports the reader on its own path", () => {

@@ -373,6 +373,9 @@ test("the delivered file is pinned as delivered plus its own extension, whatever
   assert.equal(deliveredFileName("agreement.json"), "delivered.json", "never the agreement's name");
   assert.equal(deliveredFileName("README"), "delivered");
   assert.equal(deliveredFileName(".png"), "delivered", "a dot file has no extension");
+  assert.equal(deliveredFileName("/payments/0xabc/photo.JPEG/"), "delivered.jpeg", "a trailing slash, as node:path reads it");
+  assert.equal(deliveredFileName("..png"), "delivered.png");
+  assert.throws(() => deliveredFileName("photo."), /extension "\."/);
   for (const name of ["picture.p ng", "picture.pn%g", "picture.png?x", "picture.é", `picture.${"x".repeat(17)}`]) {
     assert.throws(() => deliveredFileName(name), /cannot be pinned with the extension/, name);
   }
@@ -396,6 +399,33 @@ test("dispute with the delivered file pins one folder, the agreement and the fil
   assert.deepEqual(seen, ["https://cdn.kleros.link/ipfs/QmFolder/agreement.json", "https://cdn.kleros.link/ipfs/QmFolder/delivered.png"]);
   assert.deepEqual(writes.map((call) => [call.functionName, call.args, call.value]), [["dispute", [paymentHash, 10000n, "/ipfs/QmFolder"], arbitrationCost]]);
   assert.equal(result.agreementURI, "/ipfs/QmFolder", "the folder, which jurors open");
+});
+
+test("a browser disputes from bytes: the same folder, the same checks, no file read", async (t) => {
+  const w = world();
+  const { kleros, writes } = clientFor(w);
+  const pinned: string[][] = [];
+  const pinFolder = async (files: { name: string; file: Uint8Array }[]) => {
+    pinned.push(files.map(({ name }) => name));
+    return "/ipfs/QmBytes";
+  };
+  const picture = new TextEncoder().encode("the delivered picture");
+  gatewayServingFiles(t, { "/ipfs/QmBytes/agreement.json": agreement, "/ipfs/QmBytes/delivered.png": "the delivered picture" });
+  disputeMined(w, 4n, 10000n);
+  const args = {
+    paymentHash,
+    disputedAmount: 10000n,
+    agreement: new TextEncoder().encode(agreement),
+    delivered: { name: "Bulb.PNG", file: picture },
+    pinFolder,
+  };
+  const result = await kleros.dispute(args);
+  assert.deepEqual(pinned, [["agreement.json", "delivered.png"]]);
+  assert.deepEqual(writes.map((call) => call.args), [[paymentHash, 10000n, "/ipfs/QmBytes"]]);
+  assert.equal(result.agreementURI, "/ipfs/QmBytes");
+  // Bytes that are not the signed agreement are refused before anything is pinned.
+  await assert.rejects(kleros.dispute({ ...args, agreement: new TextEncoder().encode(agreement + " ") }), /local agreement does not hash/);
+  assert.equal(pinned.length, 1);
 });
 
 test("a folder whose agreement or delivered file is not the one given never reaches the chain", async (t) => {

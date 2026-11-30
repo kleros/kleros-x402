@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { getAddress, isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
 import {
   AUTH_CAPTURE_SCHEME,
@@ -15,6 +13,7 @@ import type { PaymentPayload, PaymentRequired, PaymentRequirements, SettleRespon
 import { AGREEMENT_FILE_NAME, buildAgreementFile } from "./agreement.ts";
 import { evmChainId, paymentHash, payerAgnosticPaymentHash } from "./paymentInfo.ts";
 import { deploymentFor, findDeployment, type KlerosX402Deployments } from "./deployments.ts";
+import { base64ToBytes, joinPath, writeLocalFile } from "./local.ts";
 
 const PAYMENT_REQUIRED_HEADER = "PAYMENT-REQUIRED";
 const PAYMENT_SIGNATURE_HEADER = "PAYMENT-SIGNATURE";
@@ -26,8 +25,10 @@ const DEFAULT_MAX_TIMEOUT_SECONDS = 300;
 export interface KlerosX402BuyerConfig {
   /** Signs the ERC-3009 authorization: any x402 client signer, typically a viem local account. */
   account: ClientEvmSigner;
-  /** Where `<paymentHash>/agreement.json` and `receipt.json` are written for every payment. */
-  dir: string;
+  /** Node: where `<paymentHash>/agreement.json` and `receipt.json` are written for every payment. Give this or `store`. */
+  dir?: string;
+  /** Instead of `dir` (a browser, say): keeps each payment's agreement and receipt. Used when given. */
+  store?: KlerosX402PaymentStore;
   /** The only token this buyer pays with. */
   asset: Address;
   /** The most this buyer authorizes per payment, in the token's base units. A 402 asking for more is refused. */
@@ -38,6 +39,25 @@ export interface KlerosX402BuyerConfig {
   fetch?: typeof globalThis.fetch;
   /** Our contracts by network, used before the SDK's own: for an operator deployed after this SDK version. */
   deployments?: KlerosX402Deployments;
+}
+
+/**
+ * Keeps what the fetch wrapper must leave for a later dispute: the agreement bytes, before the signature leaves, and
+ * the receipt, written before the paid request is sent and again with its answer. A dispute pins the agreement bytes
+ * as they are.
+ */
+export interface KlerosX402PaymentStore {
+  saveAgreement(paymentHash: Hex, agreement: Uint8Array): void | Promise<void>;
+  saveReceipt(paymentHash: Hex, receipt: KlerosX402Receipt): void | Promise<void>;
+}
+
+/** The `dir` store: `<dir>/<paymentHash>/agreement.json` and `receipt.json`, Node only. */
+function folderStore(dir: string): KlerosX402PaymentStore {
+  return {
+    saveAgreement: async (paymentHash, agreement) => writeLocalFile(await joinPath(dir, paymentHash, AGREEMENT_FILE_NAME), agreement),
+    saveReceipt: async (paymentHash, receipt) =>
+      writeLocalFile(await joinPath(dir, paymentHash, RECEIPT_FILE_NAME), JSON.stringify(receipt, null, 2)),
+  };
 }
 
 type KlerosX402Offer = PaymentRequirements & { extra: AuthCaptureExtra };
@@ -193,6 +213,8 @@ function settlementOf(header: string | null): SettleResponse | null {
  */
 export function klerosX402Fetch(config: KlerosX402BuyerConfig): typeof globalThis.fetch {
   const { fetch = globalThis.fetch } = config;
+  if (!config.store && config.dir === undefined) throw new Error("klerosX402Fetch needs `dir` or `store`");
+  const store = config.store ?? folderStore(config.dir!);
   return async (input, init) => {
     // One request asks for the service and is answered with the price; the same request, sent again with the payment, is answered with the service.
     const serviceRequest = new Request(input, init);
@@ -206,14 +228,12 @@ export function klerosX402Fetch(config: KlerosX402BuyerConfig): typeof globalThi
     if (!header) throw new Error(`402 without a ${PAYMENT_REQUIRED_HEADER} header`);
     const paymentRequired = decodePaymentRequiredHeader(header);
     if (paymentRequired.x402Version !== 2) throw new Error(`Unsupported x402Version: ${paymentRequired.x402Version}`);
-    const bytes = new Uint8Array(Buffer.from(header, "base64")); // The agreement keeps the header bytes verbatim.
+    const bytes = base64ToBytes(header); // The agreement keeps the header bytes verbatim.
     const requirements = selectRequirements(config, paymentRequired);
     const agreement = buildAgreementFile(bytes);
     const payment = await createPayment(config, paymentRequired, requirements, agreement.hash);
 
-    const paymentDir = join(config.dir, payment.paymentHash);
-    mkdirSync(paymentDir, { recursive: true });
-    writeFileSync(join(paymentDir, AGREEMENT_FILE_NAME), agreement.bytes);
+    await store.saveAgreement(payment.paymentHash, agreement.bytes);
 
     // Written before the signature leaves, so a failed paid request still leaves a record of what was signed.
     const receipt: KlerosX402Receipt = {
@@ -227,8 +247,8 @@ export function klerosX402Fetch(config: KlerosX402BuyerConfig): typeof globalThi
       status: 0,
       paidAt: new Date().toISOString(),
     };
-    const writeReceipt = () => writeFileSync(join(paymentDir, RECEIPT_FILE_NAME), JSON.stringify(receipt, null, 2));
-    writeReceipt();
+    const writeReceipt = () => store.saveReceipt(payment.paymentHash, receipt);
+    await writeReceipt();
 
     paymentRequest.headers.set(PAYMENT_SIGNATURE_HEADER, encodePaymentSignatureHeader(payment.payload));
     const serviceResponse = await fetch(paymentRequest);
@@ -236,7 +256,7 @@ export function klerosX402Fetch(config: KlerosX402BuyerConfig): typeof globalThi
     receipt.settlement = settlementOf(receipt.paymentResponse);
     receipt.status = serviceResponse.status;
     receipt.paidAt = new Date().toISOString();
-    writeReceipt();
+    await writeReceipt();
     return serviceResponse;
   };
 }

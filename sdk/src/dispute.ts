@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { basename, extname, join } from "node:path";
 import {
   hexToBigInt,
   isHash,
@@ -15,6 +13,7 @@ import {
 import { AGREEMENT_FILE_NAME } from "./agreement.ts";
 import { STATUS, arbitratorAbi, klerosCaptureAuthorizerAbi } from "./contractTypes.ts";
 import { deploymentFor, findDeployment } from "./deployments.ts";
+import { bytesEqual, joinPath, readLocalFile } from "./local.ts";
 
 /** Pins `file` under `name` and returns the URI the Court resolves, e.g. `/ipfs/<cid>`. */
 export type Pinner = (file: Uint8Array<ArrayBuffer>, name: string) => Promise<string>;
@@ -28,9 +27,13 @@ export interface KlerosX402Config {
   walletClient?: WalletClient<Transport, Chain, Account>;
 }
 
-/** Pin the agreement from the buyer's folder, or name where it is pinned. Empty `agreementURI` = no agreement. */
+/**
+ * Pin the agreement from the buyer's folder (Node), or from the bytes the buyer kept (a browser), or name where it is
+ * pinned. Empty `agreementURI` = no agreement.
+ */
 export type DisputeArgs = { paymentHash: Hex; disputedAmount: bigint } & (
   | { agreementDir: string; pin: Pinner }
+  | { agreement: Uint8Array<ArrayBuffer>; pin: Pinner }
   | { agreementURI: string }
 );
 
@@ -42,12 +45,21 @@ export type DisputeArgs = { paymentHash: Hex; disputedAmount: bigint } & (
 export type DeliveryDisputeArgs = {
   paymentHash: Hex;
   disputedAmount: bigint;
-  /** The buyer's payment folder, where `klerosX402Fetch` wrote `<paymentHash>/agreement.json`. */
-  agreementDir: string;
-  /** The file the payer received for the payment, as it received it. Its name in the folder is `deliveredFileName`'s. */
-  deliveredFile: string;
   pinFolder: FolderPinner;
-};
+} & (
+  | {
+      /** The buyer's payment folder, where `klerosX402Fetch` wrote `<paymentHash>/agreement.json`. */
+      agreementDir: string;
+      /** The file the payer received for the payment, as it received it. Its name in the folder is `deliveredFileName`'s. */
+      deliveredFile: string;
+    }
+  | {
+      /** The agreement bytes `klerosX402Fetch` gave the buyer's store, as they are. */
+      agreement: Uint8Array<ArrayBuffer>;
+      /** The file the payer received, as it received it, with its local name (only its extension is used). */
+      delivered: { name: string; file: Uint8Array<ArrayBuffer> };
+    }
+);
 
 /** The gateway the Court resolves `/ipfs/<cid>` through. */
 const COURT_GATEWAY = "https://cdn.kleros.link";
@@ -96,8 +108,8 @@ export async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Pr
     // Already pinned.
     uri = args.agreementURI;
   } else {
-    // The file the buyer's fetch wrapper wrote; pin it only if it is the one the payment was signed with.
-    const local = readFileSync(join(args.agreementDir, args.paymentHash, AGREEMENT_FILE_NAME));
+    // The agreement the buyer's fetch wrapper kept; pin it only if it is the one the payment was signed with.
+    const local = "agreement" in args ? args.agreement : await readLocalFile(await joinPath(args.agreementDir, args.paymentHash, AGREEMENT_FILE_NAME));
     if (!hashesToSalt(local, salt)) throw new Error("The local agreement does not hash to the payment's salt");
     uri = await args.pin(local, AGREEMENT_FILE_NAME);
   }
@@ -116,7 +128,10 @@ export const DELIVERED_FILE_STEM = "delivered";
  * extension as `delivered`). The extension must be one a URI path carries as it is.
  */
 export function deliveredFileName(deliveredFile: string): string {
-  const extension = extname(basename(deliveredFile));
+  // node:path's extname(basename(...)) on POSIX, without Node: a leading dot alone is no extension ('.png', '..').
+  const base = deliveredFile.replace(/\/+$/, "").split("/").pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  const extension = base === ".." || dot <= 0 ? "" : base.slice(dot);
   if (!/^(\.[A-Za-z0-9]{1,16})?$/.test(extension)) {
     throw new Error(`The delivered file cannot be pinned with the extension ${JSON.stringify(extension)}: use letters and digits only, e.g. .png`);
   }
@@ -130,11 +145,12 @@ export function deliveredFileName(deliveredFile: string): string {
  * client, whose jurors open the folder from the payment's case data.
  */
 export async function verifiedAgreementFolderUri(args: DeliveryDisputeArgs, readSalt: () => Promise<bigint>): Promise<string> {
-  const name = deliveredFileName(args.deliveredFile);
+  const name = deliveredFileName("delivered" in args ? args.delivered.name : args.deliveredFile);
   const salt = await readSalt();
-  const agreement = readFileSync(join(args.agreementDir, args.paymentHash, AGREEMENT_FILE_NAME));
+  const agreement =
+    "agreement" in args ? args.agreement : await readLocalFile(await joinPath(args.agreementDir, args.paymentHash, AGREEMENT_FILE_NAME));
   if (!hashesToSalt(agreement, salt)) throw new Error("The local agreement does not hash to the payment's salt");
-  const delivered = readFileSync(args.deliveredFile);
+  const delivered = "delivered" in args ? args.delivered.file : await readLocalFile(args.deliveredFile);
   const pinned = await args.pinFolder([
     { name: AGREEMENT_FILE_NAME, file: agreement },
     { name, file: delivered },
@@ -144,7 +160,7 @@ export async function verifiedAgreementFolderUri(args: DeliveryDisputeArgs, read
   if (!hashesToSalt(await readPinned(`${folder}/${AGREEMENT_FILE_NAME}`), salt)) {
     throw new Error(`The file at ${folder}/${AGREEMENT_FILE_NAME} does not hash to the payment's salt`);
   }
-  if (!Buffer.from(await readPinned(`${folder}/${name}`)).equals(delivered)) {
+  if (!bytesEqual(await readPinned(`${folder}/${name}`), delivered)) {
     throw new Error(`The file at ${folder}/${name} is not the delivered file`);
   }
   return folder;

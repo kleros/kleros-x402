@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { keccak256, toHex, type Hex } from "viem";
+import { concatBytes } from "./local.ts";
 
 /** Name of the agreement file when it is pinned. The juror policy refers to it by this name. */
 export const AGREEMENT_FILE_NAME = "agreement.json";
@@ -12,12 +12,8 @@ export const AGREEMENT_FILE_NAME = "agreement.json";
  * @returns The bytes to keep and pin as-is, and their keccak256.
  */
 export function buildAgreementFile(paymentRequired: Uint8Array): { bytes: Uint8Array; hash: Hex } {
-  const bytes = new Uint8Array(
-    Buffer.concat([
-      Buffer.from(`{"nonce":"${toHex(randomBytes(32))}","paymentRequired":`, "utf8"),
-      Buffer.from(paymentRequired),
-      Buffer.from("}", "utf8"),
-    ]),
-  );
+  const utf8 = new TextEncoder();
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(32)); // WebCrypto: Node 19+ and browsers.
+  const bytes = concatBytes([utf8.encode(`{"nonce":"${toHex(nonce)}","paymentRequired":`), paymentRequired, utf8.encode("}")]);
   return { bytes, hash: keccak256(bytes) };
 }
