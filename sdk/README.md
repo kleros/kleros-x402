@@ -137,3 +137,5 @@ await kleros.claimRefund(failedDisputes[0].disputeID); // a case that could not 
 | `settled` | `outcome`: `captured`, `released-early`, `refunded` or `ruled` | `executed` |
 
 `failedDisputes` lists every dispute that could not be opened, with its refund `claimable` or `claimed`.
+
+A web page follows payments without the Node parts (agreement files, pinning): `klerosX402GatewayReader` from `kleros-x402-sdk/gateway-reader` has `payment`, `caseData`, `courtCase` and `status`, and takes the same clients minus the wallet.
