@@ -123,7 +123,7 @@ The offer, the payment and the window are as above. The dispute and the ruling c
 
 The `HomeGateway` may fail to create the case, for instance when it runs out of ETH. Once its creation timeout has passed, 6 hours on the testnet, anyone sends the failure back, and `ForeignGateway.executeRuling(localDisputeID)` calls the operator's `onDisputeCreationFailed` instead of `rule`:
 
-- **The payment is open again.** It returns to `Authorized` with nothing disputed and a new dispute window from that moment, and `DisputeCreationFailed` names the dispute. The payer can dispute again, under a new local dispute ID, or let the window pass so the merchant is paid. A remainder captured when the dispute opened stays captured: `capturedAmount` counts every capture, so nothing is captured twice.
+- **The payment is open again.** It returns to `Authorized` with nothing disputed and a new dispute window from that moment, and `DisputeCreationFailed` names the dispute. The payer can dispute again, under a new local dispute ID, or let the window pass so the merchant is paid. A remainder captured when the dispute opened stays captured: `capturedAmount` counts every capture, so a later capture asks the escrow only for what it still holds. Without it, the escrow would refuse that capture and the funds would stay locked; it never pays more than was authorized.
 - **The juror fees go back to the payer** through `claimRefund(localDisputeID)`, which anyone can call, once per failed dispute. It is not part of the callback because the gateway refuses the refund while its keeper holds the fees; it can be retried later. The bridging part of the fee is not refunded.
 
 ### Juror information
@@ -140,6 +140,9 @@ When the buyer disputes, the SDK pins one IPFS folder: the agreement file, `agre
 - **The delivered file is the buyer's claim.** The buyer pins it and could pin any file, so jurors judge the claim; the merchant can answer it with evidence through the Court.
 - **The bridging fee is lost** when the case cannot be created: 0.52 of the 2.545 USDC on 30 Nov 2026.
 - **No arbitration fee return** and **no exit if the Court never rules**, as above.
+- **A lost message locks the payment.** Nothing on Arc times out a dispute, and the SDK's payments never expire in the escrow, so if Axelar never delivers the dispute or its ruling, the disputed amount and the fee stay locked.
+- **A failure that persists pays the merchant.** The failure comes back only after the `HomeGateway`'s creation timeout, 6 hours on the testnet, and reopens the payment for one dispute window. If the payer does not dispute again in that window, or every new dispute fails too, the merchant is paid. Each failed dispute loses the bridging fee.
+- **Appeals and evidence happen on Arbitrum.** Both are paid in ETH on Arbitrum Sepolia, and nothing on Arc funds an appeal.
 - **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks, and `https://rpc.testnet.arc.io` to 10,000. The SDK reads its logs in ranges the RPC answers, so a plain viem client follows a case for as long as it takes.
 
 ## Repository layout
