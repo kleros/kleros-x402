@@ -126,6 +126,12 @@ It does the same for the case lookup on Arbitrum Sepolia, which reads from the H
 
 ## Build and test
 
+The demo links the SDK's build, so build the SDK first:
+
+```bash
+cd ../sdk && npm install && npm run build && cd ../demo
+```
+
 ```bash
 npm run build:x402 && npm install && npm test && npm run typecheck
 ```
