@@ -1,6 +1,8 @@
 export { klerosX402PaymentOption, type KlerosX402MerchantConfig, type KlerosX402PaymentOption } from "./merchant.ts";
 export { klerosX402Fetch, type KlerosX402BuyerConfig, type KlerosX402Receipt } from "./buyer.ts";
 export {
+  DELIVERED_FILE_STEM,
+  deliveredFileName,
   klerosX402Client,
   pinataFolderPinner,
   pinataPinner,

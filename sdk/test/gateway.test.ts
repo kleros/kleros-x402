@@ -27,6 +27,7 @@ import {
 } from "viem";
 import { homeGatewayAbi, klerosGatewayCaptureAuthorizerAbi } from "../src/contractTypes.ts";
 import { findDeployment, type KlerosX402GatewayDeployment } from "../src/deployments.ts";
+import { DELIVERED_FILE_STEM, deliveredFileName } from "../src/dispute.ts";
 import { klerosX402GatewayClient, type KlerosX402GatewayConfig } from "../src/gateway.ts";
 
 const ARC = "eip155:5042002";
@@ -351,14 +352,31 @@ function disputeMined(w: World, disputeID: bigint, amount: bigint) {
   w.receipts.set(txHash, { status: "success", logs: [{ ...ours("DisputeOpened", { _paymentHash: paymentHash, _disputeID: disputeID, _disputedAmount: amount }), address: operator }] });
 }
 
-/** The buyer's folder as klerosX402Fetch and the demo leave it: the agreement, and the file received. */
+/**
+ * The buyer's folder as klerosX402Fetch leaves it: the agreement, and the file received, here under a local name of
+ * the buyer's own that the SDK pins as `delivered.png`.
+ */
 function buyerFolder(delivered = Buffer.from("the delivered picture")) {
   const dir = mkdtempSync(join(tmpdir(), "kleros-x402-gateway-"));
   mkdirSync(join(dir, paymentHash));
   writeFileSync(join(dir, paymentHash, "agreement.json"), agreement);
-  writeFileSync(join(dir, paymentHash, "delivered.png"), delivered);
-  return { dir, deliveredFile: join(dir, paymentHash, "delivered.png"), delivered };
+  writeFileSync(join(dir, paymentHash, "bulb from the shop.png"), delivered);
+  return { dir, deliveredFile: join(dir, paymentHash, "bulb from the shop.png"), delivered };
 }
+
+test("the delivered file is pinned as delivered plus its own extension, whatever its local name", () => {
+  assert.equal(DELIVERED_FILE_STEM, "delivered");
+  assert.equal(deliveredFileName("/payments/0xabc/delivered.png"), "delivered.png");
+  assert.equal(deliveredFileName("bulb from the shop.png"), "delivered.png");
+  assert.equal(deliveredFileName("photo.PNG"), "delivered.PNG");
+  assert.equal(deliveredFileName("archive.tar.gz"), "delivered.gz");
+  assert.equal(deliveredFileName("agreement.json"), "delivered.json", "never the agreement's name");
+  assert.equal(deliveredFileName("README"), "delivered");
+  assert.equal(deliveredFileName(".png"), "delivered", "a dot file has no extension");
+  for (const name of ["picture.p ng", "picture.pn%g", "picture.png?x", "picture.é", `picture.${"x".repeat(17)}`]) {
+    assert.throws(() => deliveredFileName(name), /cannot be pinned with the extension/, name);
+  }
+});
 
 test("dispute with the delivered file pins one folder, the agreement and the file, checks both read back, and puts the folder on chain", async (t) => {
   const w = world();
@@ -393,14 +411,14 @@ test("a folder whose agreement or delivered file is not the one given never reac
   await assert.rejects(kleros.dispute(args), /QmFolder\/delivered.png is not the delivered file/);
   assert.equal(pins, 2);
 
-  // Checked before anything is pinned: the local agreement, and a name the folder can hold.
-  writeFileSync(join(dir, paymentHash, "agreement.json"), agreement + " ");
-  await assert.rejects(kleros.dispute(args), /local agreement does not hash/);
-  for (const name of ["agreement.json", "my picture.png"]) {
+  // Checked before anything is pinned: an extension the folder's URI carries, and the local agreement.
+  for (const name of ["picture.p ng", "picture.pn%g"]) {
     const other = join(dir, name);
     writeFileSync(other, delivered);
-    await assert.rejects(kleros.dispute({ ...args, deliveredFile: other }), /cannot be pinned as/);
+    await assert.rejects(kleros.dispute({ ...args, deliveredFile: other }), /cannot be pinned with the extension/);
   }
+  writeFileSync(join(dir, paymentHash, "agreement.json"), agreement + " ");
+  await assert.rejects(kleros.dispute(args), /local agreement does not hash/);
   assert.equal(pins, 2);
   assert.deepEqual(writes, []);
 });

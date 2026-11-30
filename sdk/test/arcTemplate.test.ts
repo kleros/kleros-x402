@@ -56,6 +56,7 @@ test("the template and the policy send jurors to the folder the SDK pins: the ag
   const policy = readFileSync(arc("policy.md"), "utf8");
   for (const text of [description, policy]) {
     assert.match(text, new RegExp(`/?${AGREEMENT_FILE_NAME.replace(".", "\\.")}`));
+    assert.match(text, /named\s+`delivered`\s+plus\s+its\s+own\s+extension/, "the name deliveredFileName gives");
     assert.match(text, /delivered\.png/);
     assert.match(text, /sha256sum delivered\.png/);
     assert.match(text, /paymentRequired\.resource\.description/);

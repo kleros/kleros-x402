@@ -10,7 +10,7 @@ The dispute template and the juror policy for `KlerosGatewayCaptureAuthorizer` o
 The case page shows the template's text, with the steps below to the payment on Arc. The payment's agreement URI, the last-but-one value of `getCaseData(local dispute ID)`, is a folder the SDK pinned when the buyer disputed:
 
 - `agreement.json`: the agreement file, unchanged. Its keccak256 is the payment's salt, the last value of `getCaseData`. It holds the merchant's offer verbatim, whose `paymentRequired.resource.description` states the SHA-256 of the image sold.
-- `delivered.png`: the file the buyer received.
+- `delivered.png`: the file the buyer received. The SDK pins it named `delivered` plus its own extension, whatever the buyer called it; this shop sells PNG images.
 
 Jurors download both from `https://cdn.kleros.link` followed by the folder's path, run `sha256sum delivered.png`, and compare the result with the SHA-256 in `agreement.json`. The delivered file is the buyer's claim: the buyer could pin any file, and the merchant can answer with evidence on the case. The policy says how to weigh it. A payment disputed with a single-file agreement URI, as the Arbitrum Sepolia flow does, has no delivered file there.
 
@@ -28,10 +28,10 @@ The mappings must be `[]`, not empty: the Court fills its own values into the te
 
 ## Registering it
 
-1. **Pin the policy.** `policyURI` is `/ipfs/QmP7XstegthZJyR94dqU8KexkFWTAuV3Ct1HaQLihqPtWF`, the CIDv0 of `policy.md` as `ipfs add --cid-version 0` computes it; it resolves only once the file is pinned. Pin `policy.md` unchanged, then check it is served:
+1. **Pin the policy.** `policyURI` is `/ipfs/Qmf8UWwMtC2nGYiAUjoYwYdbKoBNtxUU2cXJNFP4QgaMjk`, the CIDv0 of `policy.md` as `ipfs add --cid-version 0` computes it; it resolves only once the file is pinned. Pin `policy.md` unchanged, then check it is served:
 
    ```bash
-   curl -s https://cdn.kleros.link/ipfs/QmP7XstegthZJyR94dqU8KexkFWTAuV3Ct1HaQLihqPtWF | diff - template/arc/policy.md
+   curl -s https://cdn.kleros.link/ipfs/Qmf8UWwMtC2nGYiAUjoYwYdbKoBNtxUU2cXJNFP4QgaMjk | diff - template/arc/policy.md
    ```
 
    If the pinning service returns another CID (Pinata's Files API returns a CIDv1), put that one in `policyURI` instead. Any change to `policy.md` changes the CID.

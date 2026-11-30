@@ -37,8 +37,9 @@ description:
   While the case is open the status is `2`, disputed.
 - **The agreement**: the IPFS path the payer pinned when opening the dispute,
   if any. With the Kleros x402 SDK it is a folder holding two files: the
-  agreement file, `agreement.json`, and the file the payer received,
-  `delivered.png`. Each opens at `https://cdn.kleros.link` followed by the
+  agreement file, `agreement.json`, and the file the payer received, named
+  `delivered` plus its own extension, e.g. `delivered.png` for a PNG image.
+  Each opens at `https://cdn.kleros.link` followed by the
   path, a slash and the file's name. A path to a single file is the agreement
   file alone.
 - **The agreement hash**: the payment's `salt`, fixed when the payer signed
@@ -71,9 +72,10 @@ one the offer states.
 ## The delivered file
 
 The folder also holds the file the payer received in response to the paid
-request, `delivered.png`, pinned by the payer when opening the dispute. Hash it,
-for example with `sha256sum delivered.png`, and compare the result with the
-SHA-256 the offer states.
+request, named `delivered` plus its own extension (`delivered.png` for a PNG
+image), pinned by the payer when opening the dispute. Hash it, for example with
+`sha256sum delivered.png`, and compare the result with the SHA-256 the offer
+states.
 
 The delivered file is the payer's claim of what the merchant delivered, not a
 proof of it: the payer chose the file to pin and could have pinned any file.

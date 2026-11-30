@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import {
   hexToBigInt,
   isHash,
@@ -36,14 +36,15 @@ export type DisputeArgs = { paymentHash: Hex; disputedAmount: bigint } & (
 
 /**
  * For `klerosX402GatewayClient`: pin the agreement and the file the payer received together, one folder holding
- * `agreement.json` and the delivered file under its own name (e.g. `delivered.png`). The agreement URI is the folder's.
+ * `agreement.json` and the delivered file, named `delivered` plus its own extension (e.g. `delivered.png`) whatever its
+ * local name, so jurors know where to find it. The agreement URI is the folder's.
  */
 export type DeliveryDisputeArgs = {
   paymentHash: Hex;
   disputedAmount: bigint;
   /** The buyer's payment folder, where `klerosX402Fetch` wrote `<paymentHash>/agreement.json`. */
   agreementDir: string;
-  /** The file the payer received for the payment, as it received it. Its name in the folder is its file name. */
+  /** The file the payer received for the payment, as it received it. Its name in the folder is `deliveredFileName`'s. */
   deliveredFile: string;
   pinFolder: FolderPinner;
 };
@@ -106,6 +107,22 @@ export async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Pr
   return uri;
 }
 
+/** The delivered file's name in the folder the SDK pins, the name the juror text gives. */
+export const DELIVERED_FILE_STEM = "delivered";
+
+/**
+ * The name the delivered file is pinned under: `delivered` plus the file's own extension, whatever the payer called
+ * it locally (`photo.PNG` is pinned as `delivered.PNG`, a file with no extension as `delivered`). The extension must
+ * be one a URI path carries as it is.
+ */
+export function deliveredFileName(deliveredFile: string): string {
+  const extension = extname(basename(deliveredFile));
+  if (!/^(\.[A-Za-z0-9]{1,16})?$/.test(extension)) {
+    throw new Error(`The delivered file cannot be pinned with the extension ${JSON.stringify(extension)}: use letters and digits only, e.g. .png`);
+  }
+  return `${DELIVERED_FILE_STEM}${extension}`;
+}
+
 /**
  * The agreement URI to put on chain for a dispute with the delivered file: the Court URI of a folder holding the
  * agreement, `agreement.json`, and the delivered file. The agreement is checked against the payment's salt before
@@ -113,11 +130,7 @@ export async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Pr
  * client, whose jurors open the folder from the payment's case data.
  */
 export async function verifiedAgreementFolderUri(args: DeliveryDisputeArgs, readSalt: () => Promise<bigint>): Promise<string> {
-  const name = basename(args.deliveredFile);
-  // A name the folder can hold beside the agreement, and that a URI path carries as it is.
-  if (name === AGREEMENT_FILE_NAME || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
-    throw new Error(`The delivered file cannot be pinned as ${JSON.stringify(name)}: rename it, e.g. to delivered.png`);
-  }
+  const name = deliveredFileName(args.deliveredFile);
   const salt = await readSalt();
   const agreement = readFileSync(join(args.agreementDir, args.paymentHash, AGREEMENT_FILE_NAME));
   if (!hashesToSalt(agreement, salt)) throw new Error("The local agreement does not hash to the payment's salt");
