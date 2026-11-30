@@ -269,9 +269,9 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
         uint120 _disputedAmount,
         string calldata _agreementURI
     ) external payable returns (uint256 disputeID) {
-        AuthCaptureEscrow.PaymentInfo memory paymentInfo = paymentInfos[
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _loadPaymentInfo(
             _paymentHash
-        ];
+        );
         require(msg.sender == paymentInfo.payer, PayerOnly());
 
         Payment storage payment = payments[_paymentHash];
@@ -317,12 +317,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
         uint120 remainder = maxDisputableAmount - disputedAmount;
         if (remainder > 0) {
             payment.capturedAmount += remainder;
-            escrow.capture(
-                paymentInfo,
-                remainder,
-                _feeAmount(paymentInfo, remainder),
-                _feeReceiver(paymentInfo)
-            );
+            _capture(paymentInfo, remainder);
         }
 
         if (msg.value > cost) {
@@ -398,9 +393,9 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
 
         uint256 ruling = payment.ruling;
         emit RulingExecuted(_paymentHash, ruling);
-        AuthCaptureEscrow.PaymentInfo memory paymentInfo = paymentInfos[
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _loadPaymentInfo(
             _paymentHash
-        ];
+        );
 
         bool merchantTakesAll = ruling == RULING_MERCHANT ||
             (ruling != RULING_PAYER && refuseToArbitrateCapturesToMerchant);
@@ -410,21 +405,16 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
             // Any locked refund still returns to the payer, win or lose.
             payment.status = Status.Captured;
             payment.capturedAmount += payment.disputedAmount;
-            escrow.capture(
-                paymentInfo,
-                payment.disputedAmount,
-                _feeAmount(paymentInfo, payment.disputedAmount),
-                _feeReceiver(paymentInfo)
-            );
+            _capture(paymentInfo, payment.disputedAmount);
             if (payment.lockedRefundAmount > 0) {
-                escrow.void(paymentInfo);
+                _void(paymentInfo);
             }
         } else {
             // Payer wins, or refuse-to-arbitrate configured to the payer: void the disputed amount
             // plus any locked refund back to the payer. Marked Voided to denote the payer's
             // dispute prevailed.
             payment.status = Status.Voided;
-            escrow.void(paymentInfo);
+            _void(paymentInfo);
         }
     }
 
@@ -437,9 +427,9 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     /// @param _paymentHash The escrow hash of the payment, as returned by `escrow.getHash`.
     /// @param _newTotal The new cumulative amount conceded to the payer. Must exceed the current one.
     function merchantRefund(bytes32 _paymentHash, uint120 _newTotal) external {
-        AuthCaptureEscrow.PaymentInfo memory paymentInfo = paymentInfos[
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _loadPaymentInfo(
             _paymentHash
-        ];
+        );
         require(msg.sender == paymentInfo.receiver, ReceiverOnly());
 
         Payment storage payment = payments[_paymentHash];
@@ -460,7 +450,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
         // Everything still in escrow conceded: nothing left to contest, settle immediately.
         if (_newTotal == escrowed) {
             payment.status = Status.Voided;
-            escrow.void(paymentInfo);
+            _void(paymentInfo);
         }
     }
 
@@ -496,7 +486,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     function getPaymentInfo(
         bytes32 _paymentHash
     ) external view returns (AuthCaptureEscrow.PaymentInfo memory) {
-        return paymentInfos[_paymentHash];
+        return _loadPaymentInfo(_paymentHash);
     }
 
     /// @notice Returns the facts of a dispute, keyed by the gateway's local dispute ID. Jurors do not use it: the
@@ -590,19 +580,47 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
         amount = _maxDisputable(payment);
         payment.capturedAmount += amount;
 
-        AuthCaptureEscrow.PaymentInfo memory paymentInfo = paymentInfos[
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _loadPaymentInfo(
             _paymentHash
-        ];
-        escrow.capture(
-            paymentInfo,
-            amount,
-            _feeAmount(paymentInfo, amount),
-            _feeReceiver(paymentInfo)
         );
+        _capture(paymentInfo, amount);
         // Pay out any concession the merchant recorded during the window.
         if (payment.lockedRefundAmount > 0) {
-            escrow.void(paymentInfo);
+            _void(paymentInfo);
         }
+    }
+
+    /// @dev Copies a stored `PaymentInfo` to memory. This, `_capture` and `_void` each keep one copy of their
+    ///      code: inlined at every call site, the contract would exceed the 24 KiB code size limit (no optimizer).
+    /// @param _paymentHash The escrow hash of the payment.
+    /// @return The stored `PaymentInfo`; all-zero if the payment does not exist.
+    function _loadPaymentInfo(
+        bytes32 _paymentHash
+    ) internal view returns (AuthCaptureEscrow.PaymentInfo memory) {
+        return paymentInfos[_paymentHash];
+    }
+
+    /// @dev Captures `_amount` to the merchant, with the payment's fee.
+    /// @param _paymentInfo The payment as defined by the escrow.
+    /// @param _amount The amount to capture.
+    function _capture(
+        AuthCaptureEscrow.PaymentInfo memory _paymentInfo,
+        uint120 _amount
+    ) internal {
+        escrow.capture(
+            _paymentInfo,
+            _amount,
+            _feeAmount(_paymentInfo, _amount),
+            _feeReceiver(_paymentInfo)
+        );
+    }
+
+    /// @dev Voids everything still in escrow back to the payer.
+    /// @param _paymentInfo The payment as defined by the escrow.
+    function _void(
+        AuthCaptureEscrow.PaymentInfo memory _paymentInfo
+    ) internal {
+        escrow.void(_paymentInfo);
     }
 
     /// @dev The amount still in escrow: authorized and not captured yet. Accurate while the payment is not settled.

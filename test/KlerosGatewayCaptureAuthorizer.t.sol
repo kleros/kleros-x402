@@ -326,6 +326,11 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
         assertEq(ca.templateUri(), TEMPLATE_URI);
     }
 
+    /// @dev The repo builds without the optimizer; the contract must stay deployable (EIP-170, 24 KiB).
+    function test_constructor_codeSizeUnderLimit() public view {
+        assertLe(address(ca).code.length, 24_576);
+    }
+
     function test_constructor_revert_invalidDisputeWindow() public {
         vm.expectRevert(
             abi.encodeWithSelector(
