@@ -1,7 +1,7 @@
 import { zeroAddress } from "viem";
 import { AUTH_CAPTURE_SCHEME, type AuthCaptureExtra } from "@x402/evm";
 import type { Network } from "@x402/core/types";
-import { deploymentFor } from "./deployments.ts";
+import { deploymentFor, type KlerosX402Deployments } from "./deployments.ts";
 
 /**
  * Capture and refund deadline in the 402: uint48 max, so no ruling can arrive too late. The escrow sets
@@ -14,6 +14,8 @@ export interface KlerosX402MerchantConfig {
   network: Network;
   /** EIP-712 domain of the payment token, which buyers sign under. Read it from the token. */
   token: { name: string; version: string };
+  /** Our contracts by network, used before the SDK's own: for an operator deployed after this SDK version. */
+  deployments?: KlerosX402Deployments;
 }
 
 /** A mapped type, not `AuthCaptureExtra` itself: an interface is not assignable to `PaymentOption.extra`, a `Record<string, unknown>`. */
@@ -28,7 +30,7 @@ export type KlerosX402PaymentOption = {
  * Collect-only custom operator: the facilitator relays `authorize` only, our contract settles later; no fees.
  */
 export function klerosX402PaymentOption(config: KlerosX402MerchantConfig): KlerosX402PaymentOption {
-  const { operator, authCaptureEscrow } = deploymentFor(config.network);
+  const { operator, authCaptureEscrow } = deploymentFor(config.network, config.deployments);
   // An empty name or version makes every buyer signature invalid.
   if (!config.token.name || !config.token.version) throw new Error("token.name and token.version are required");
   return {

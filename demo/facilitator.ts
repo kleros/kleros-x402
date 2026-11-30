@@ -1,11 +1,12 @@
 /**
  * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at 9271066, the 2.32.0 release (lib/x402).
- * Only edit: Arbitrum Sepolia instead of Base Sepolia.
+ * Only edit: the network from NETWORK (network.ts), Arbitrum Sepolia or Arc testnet, instead of Base Sepolia, with its
+ * default RPC.
  */
 /**
  * Auth-capture facilitator example (EVM)
  *
- * Registers {@link AuthCaptureEvmScheme} on Arbitrum Sepolia. When
+ * Registers {@link AuthCaptureEvmScheme} on the demo's network. When
  * `EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY` is set, advertises `extra.receiverAuthorizer`
  * and signs delegated lifecycle payloads with explicit {@link InMemoryAuthCaptureDelegatedAuthStorage}
  * and {@link AuthCaptureFacilitatorConfig.onStorageError} (required to opt in).
@@ -27,8 +28,8 @@ import dotenv from "dotenv";
 import express from "express";
 import { createWalletClient, getAddress, http, nonceManager, publicActions } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { arbitrumSepolia } from "viem/chains";
 import { zeroAddress } from "viem";
+import { chain, NETWORK, onArc } from "./network.ts";
 
 dotenv.config();
 
@@ -39,7 +40,9 @@ if (!process.env.EVM_PRIVATE_KEY) {
   process.exit(1);
 }
 
-const evmRpcUrl = process.env.EVM_RPC_URL?.trim() || "https://sepolia-rollup.arbitrum.io/rpc";
+// The custom operator check simulates `authorize` with eth_simulateV1, which arc-testnet.drpc.org answers and rpc.testnet.arc.io does not.
+const evmRpcUrl =
+  process.env.EVM_RPC_URL?.trim() || (onArc ? "https://arc-testnet.drpc.org" : "https://sepolia-rollup.arbitrum.io/rpc");
 
 const receiverAuthorizerPrivateKey = process.env.EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY?.trim();
 
@@ -94,7 +97,7 @@ console.info(
 
 const viemClient = createWalletClient({
   account: evmAccount,
-  chain: arbitrumSepolia,
+  chain,
   transport: http(evmRpcUrl),
 }).extend(publicActions);
 
@@ -149,7 +152,7 @@ const authCaptureConfig = {
   refundFunding: false,
 };
 
-facilitator.register("eip155:421614", new AuthCaptureEvmScheme(evmSigner, authCaptureConfig));
+facilitator.register(NETWORK, new AuthCaptureEvmScheme(evmSigner, authCaptureConfig));
 
 // Multi-signer rotation: pass an array of toFacilitatorEvmSigner results to one
 // scheme. Do not register the scheme twice on the same network — getSupported
@@ -158,7 +161,7 @@ facilitator.register("eip155:421614", new AuthCaptureEvmScheme(evmSigner, authCa
 // pass refundDeadline.
 //
 // const evmSignerB = toFacilitatorEvmSigner({ address: accountB.address, ...clientB });
-// facilitator.register("eip155:421614", new AuthCaptureEvmScheme([evmSigner, evmSignerB], authCaptureConfig));
+// facilitator.register(NETWORK, new AuthCaptureEvmScheme([evmSigner, evmSignerB], authCaptureConfig));
 
 const app = express();
 app.use(express.json());

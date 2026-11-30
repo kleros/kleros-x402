@@ -7,6 +7,7 @@ Kleros dispute resolution for x402 auth-capture payments. The merchant's 402 nam
 - For the merchant: `klerosX402PaymentOption`, the payment option of a route sold under Kleros arbitration.
 - For the buyer: `klerosX402Fetch`, a `fetch` that pays such 402s and keeps the records a dispute needs.
 - For either party: `klerosX402Client`, the dispute, release, refund and capture calls on the operator contract.
+- On a gateway network, Arc testnet: `klerosX402GatewayClient`, the same calls on `KlerosGatewayCaptureAuthorizer`, plus following the case on the Court's chain, settling what comes back, refunds of a case that could not be opened, and a payment's stage.
 
 The merchant server, the facilitator and the escrow are x402's and run unchanged; the facilitator must have the operator on its custom-operator allowlist. Supported network contract addresses are in `src/deployments.ts`.
 
@@ -102,3 +103,39 @@ await kleros.executeRuling(paymentHash); // anyone: settle a ruling the arbitrat
 await kleros.caseData(disputeID); // what the Court shows for the case
 ```
 
+## Arc testnet: the gateway path
+
+On Arc the operator is `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway; the Court is on Arbitrum Sepolia, reached over Axelar. Merchant and buyer code is the same, with `network: "eip155:5042002"`, the USDC token `0x3600000000000000000000000000000000000000` (6 decimals, `token: { name: "USDC", version: "2" }`), and the canonical escrow, which x402 knows without a patch. The arbitration cost is paid in Arc's native coin, which is also USDC, with 18 decimals: 2.545 USDC on 30 Nov 2026.
+
+Until the SDK records the Arc operator, pass it in, to `klerosX402PaymentOption`, `klerosX402Fetch` and `klerosX402GatewayClient` alike: `deployments: withOperator("eip155:5042002", operator, deployBlock)`.
+
+The client takes a second public client, on Arbitrum Sepolia, to follow the case there. Besides `payment` (which adds `capturedAmount`, what the merchant was paid so far), `caseData`, `payerAccept`, `merchantRefund`, `captureIfUnchallenged` and `executeRuling`, as above:
+
+- `dispute(args)`, payer: as above, but returns the ForeignGateway's local dispute ID, which is not the Court case number; there is no case until the dispute reaches Arbitrum.
+- `courtCase(disputeID)`, anyone: the case number and its Court link, from the HomeGateway's `CrossChainDisputeIncoming`; `undefined` while the case is not created yet.
+- `settle(disputeID)`, anyone: once the ruling, or the failure to create the case, is back on Arc, runs `ForeignGateway.executeRuling` and then the operator's `executeRuling` if it deferred the settlement.
+- `claimRefund(disputeID)`, anyone: pays the juror fees of a dispute the Court could not open to the payer. The bridging fee is lost, and the call reverts while the gateway's keeper holds the fees.
+- `status(paymentHash, { fromBlock })`, anyone: the payment's stage, for scripts and pages. `fromBlock` is the payment's authorization block or earlier; it defaults to the operator's deploy block once the SDK records it.
+
+```ts
+import { klerosX402GatewayClient } from "kleros-x402-sdk";
+
+const kleros = klerosX402GatewayClient({ publicClient, walletClient, homePublicClient, deployments });
+
+const { disputeID } = await kleros.dispute({ paymentHash, disputedAmount: 10000n, agreementDir: "./payments", pin });
+const { stage, dispute, failedDisputes } = await kleros.status(paymentHash, { fromBlock });
+await kleros.settle(disputeID); // once dispute.step is "ruling-received" or "failure-received"
+await kleros.claimRefund(failedDisputes[0].disputeID); // a case that could not be opened
+```
+
+| `stage` | The payment | `dispute.step`, in order |
+| ------- | ----------- | ------------------------ |
+| `window-open` | Authorized, the payer can dispute until `payment.disputeWindowEnd` | |
+| `window-closed` | Unchallenged, `captureIfUnchallenged` pays the merchant | |
+| `in-court` | Disputed | `sent`, `delivered` (on Arbitrum), `case-open` (`caseNumber`, `courtUrl`), `ruled` (`ruling`), `ruling-received` (back on Arc), `settlement-deferred` |
+| `case-not-opened` | Arbitrum could not create the case; once settled, Authorized again with a new window | `creation-failed`, `failure-received`, `reopened` |
+| `settled` | `outcome`: `captured`, `released-early`, `refunded` or `ruled` | `executed` |
+
+`failedDisputes` lists every dispute that could not be opened, with its refund `claimable` or `claimed`.
+
+A web page follows payments without the Node parts (agreement files, pinning): `klerosX402GatewayReader` from `kleros-x402-sdk/gateway-reader` has `payment`, `caseData`, `courtCase` and `status`, and takes the same clients minus the wallet.
