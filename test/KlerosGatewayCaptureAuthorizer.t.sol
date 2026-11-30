@@ -3067,6 +3067,70 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
     }
 
     // ************************************* //
+    // *   The mock, as the live gateway   * //
+    // ************************************* //
+
+    /// @dev An operator whose court the gateway does not price cannot open a dispute: `arbitrationCost` reverts
+    ///      `CourtNotSupported` as on the live gateway, and the payment stays open.
+    function test_dispute_revert_courtNotPriced() public {
+        extraData = abi.encode(99, 3, 1);
+        ca = _deploy(true);
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _authorize();
+        bytes32 paymentHash = _hash(paymentInfo);
+        vm.deal(payer, 1 ether);
+        vm.prank(payer);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                MockForeignGateway.CourtNotSupported.selector,
+                uint96(99)
+            )
+        );
+        ca.dispute{value: ARBITRATION_COST}(paymentHash, AMOUNT, AGREEMENT_URI);
+        assertEq(
+            uint256(_status(paymentInfo)),
+            uint256(KlerosGatewayCaptureAuthorizer.Status.Authorized)
+        );
+
+        gateway.setCourtPriced(99, true);
+        uint256 disputeID = _dispute(paymentInfo, AMOUNT);
+        assertEq(_payment(paymentHash).disputeID, disputeID);
+    }
+
+    /// @dev The mock reads the court as the live `extraDataToCourtIDMinJurors` does, and refuses extra data
+    ///      over 1024 bytes in `createDispute` only, as `_createDispute` does.
+    function test_mockGateway_refusesWhatTheLiveGatewayRefuses() public {
+        vm.deal(address(this), 1 ether);
+        bytes memory court8 = abi.encode(8, 3, 1);
+        assertEq(gateway.arbitrationCost(court8), ARBITRATION_COST);
+
+        bytes memory tooLong = bytes.concat(court8, new bytes(1025 - court8.length));
+        assertEq(gateway.arbitrationCost(tooLong), ARBITRATION_COST, "arbitrationCost reads the first words only");
+        vm.expectRevert(MockForeignGateway.ExtraDataTooLong.selector);
+        gateway.createDispute{value: ARBITRATION_COST}(2, tooLong);
+        bytes memory atLimit = bytes.concat(court8, new bytes(1024 - court8.length));
+        gateway.createDispute{value: ARBITRATION_COST}(2, atLimit);
+
+        // Shorter than two words, or the forking court: the general court, not priced here.
+        bytes memory short = abi.encode(8);
+        bytes memory forking = abi.encode(0, 3, 1);
+        bytes memory huge = abi.encode(uint256(type(uint96).max) + 1, 3, 1);
+        bytes[3] memory unpriced = [short, forking, huge];
+        uint96[3] memory courts = [uint96(1), uint96(1), type(uint96).max];
+        for (uint256 i = 0; i < unpriced.length; i++) {
+            bytes memory revertData = abi.encodeWithSelector(
+                MockForeignGateway.CourtNotSupported.selector,
+                courts[i]
+            );
+            vm.expectRevert(revertData);
+            gateway.arbitrationCost(unpriced[i]);
+            vm.expectRevert(revertData);
+            gateway.createDispute{value: ARBITRATION_COST}(2, unpriced[i]);
+        }
+        gateway.setCourtPriced(1, true);
+        assertEq(gateway.arbitrationCost(forking), ARBITRATION_COST);
+    }
+
+    // ************************************* //
     // *            Governance             * //
     // ************************************* //
 

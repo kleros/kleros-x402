@@ -12,7 +12,10 @@ import {IForeignGatewayArbitrable} from "../../src/interfaces/IForeignGatewayArb
 ///      the live gateway: dispute IDs from 1; native fees split into juror fees (`paid - bridgingFee`, overpayment
 ///      included) and a bridging fee that is never refunded; `relayDispute` only by the dispute's arbitrable, with
 ///      the arguments given to `createDispute`, once; one ruling or failure per dispute, executed once; a failure
-///      makes the juror fees claimable once by the arbitrable, from the juror fees the keeper has not withdrawn.
+///      makes the juror fees claimable once by the arbitrable, from the juror fees the keeper has not withdrawn;
+///      extra data over 1024 bytes refused by `createDispute`, and a court the gateway does not price refused by
+///      `arbitrationCost` and `createDispute`, read from extra data as the live gateway reads it. Unlike the live
+///      gateway, the juror fees are one amount per dispute, whatever the court and the number of jurors.
 contract MockForeignGateway is IForeignGateway {
     struct DisputeData {
         address arbitrable; // The contract that created the dispute.
@@ -35,6 +38,10 @@ contract MockForeignGateway is IForeignGateway {
     }
 
     uint256 public constant MAX_TEMPLATE_URI_LENGTH = 1024; // As the live gateway.
+    uint256 public constant MAX_EXTRA_DATA_LENGTH = 1024; // As the live gateway.
+    uint96 public constant FORKING_COURT = 0; // As KlerosCore: read as the general court.
+    uint96 public constant GENERAL_COURT = 1; // As KlerosCore: the court of extra data shorter than two words.
+    uint96 public constant AGENTIC_COMMERCE_COURT = 8; // Priced from the start, as on Arc.
 
     uint256 public jurorFees; // Juror fees per dispute, in native currency.
     uint256 public bridgingFee; // Bridging fee per dispute, in native currency. Never refunded.
@@ -49,6 +56,7 @@ contract MockForeignGateway is IForeignGateway {
     mapping(uint256 disputeID => DisputeData) public disputes;
     mapping(uint256 disputeID => Relay) internal relays;
     mapping(uint256 disputeID => bool) public pendingRefunds; // Set by `executeRuling` after a failure, cleared by `claimRefund`.
+    mapping(uint96 courtID => bool) public pricedCourts; // The live gateway's `feeForJuror[courtID] != 0`.
 
     event CrossChainDisputeOutgoing(
         address indexed _foreignArbitrable,
@@ -81,10 +89,13 @@ contract MockForeignGateway is IForeignGateway {
     error ArbitrableOnly();
     error InsufficientFees();
     error TransferFailed();
+    error ExtraDataTooLong();
+    error CourtNotSupported(uint96 _courtID);
 
     constructor(uint256 _jurorFees, uint256 _bridgingFee) {
         jurorFees = _jurorFees;
         bridgingFee = _bridgingFee;
+        pricedCourts[AGENTIC_COMMERCE_COURT] = true;
     }
 
     // ************************************* //
@@ -95,8 +106,12 @@ contract MockForeignGateway is IForeignGateway {
         uint256 _choices,
         bytes calldata _extraData
     ) external payable returns (uint256 disputeID) {
-        if (msg.value < jurorFees + bridgingFee) {
+        // As the live gateway: the fee check reads the court first, then the dispute is created.
+        if (msg.value < arbitrationCost(_extraData)) {
             revert ArbitrationFeesNotEnough();
+        }
+        if (_extraData.length > MAX_EXTRA_DATA_LENGTH) {
+            revert ExtraDataTooLong();
         }
         disputeID = nextDisputeID++;
         DisputeData storage dispute = disputes[disputeID];
@@ -122,7 +137,10 @@ contract MockForeignGateway is IForeignGateway {
         revert("ERC20 fees unsupported");
     }
 
-    function arbitrationCost(bytes calldata) external view returns (uint256) {
+    function arbitrationCost(
+        bytes calldata _extraData
+    ) public view returns (uint256) {
+        _pricedCourt(_extraData);
         return jurorFees + bridgingFee;
     }
 
@@ -253,6 +271,11 @@ contract MockForeignGateway is IForeignGateway {
         if (!success) revert TransferFailed();
     }
 
+    /// @dev Prices a court, or stops pricing it, as the keeper's `changeCourtJurorFee` to a value or to 0.
+    function setCourtPriced(uint96 _courtID, bool _priced) external {
+        pricedCourts[_courtID] = _priced;
+    }
+
     /// @dev Sets the fees of disputes created from now on.
     function setFees(uint256 _jurorFees, uint256 _bridgingFee) external {
         jurorFees = _jurorFees;
@@ -264,5 +287,27 @@ contract MockForeignGateway is IForeignGateway {
         uint256 _disputeID
     ) external view returns (Relay memory) {
         return relays[_disputeID];
+    }
+
+    /// @dev The court of `_extraData`, as the live gateway's `extraDataToCourtIDMinJurors` reads it, which must be
+    ///      priced: the first word, if there are two, the forking court read as the general court; else the general
+    ///      court. A first word past uint96 is refused with `type(uint96).max`.
+    function _pricedCourt(
+        bytes memory _extraData
+    ) internal view returns (uint96 courtID) {
+        if (_extraData.length >= 64) {
+            uint256 courtWord;
+            assembly ("memory-safe") {
+                courtWord := mload(add(_extraData, 0x20))
+            }
+            if (courtWord > type(uint96).max) {
+                revert CourtNotSupported(type(uint96).max);
+            }
+            courtID = uint96(courtWord);
+            if (courtID == FORKING_COURT) courtID = GENERAL_COURT;
+        } else {
+            courtID = GENERAL_COURT;
+        }
+        if (!pricedCourts[courtID]) revert CourtNotSupported(courtID);
     }
 }
