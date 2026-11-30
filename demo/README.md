@@ -21,13 +21,15 @@ The merchant cheats at random: one sale in three delivers a cracked bulb instead
 
 The buyer keeps the delivered file as `payments/<paymentHash>/delivered.png`, next to the SDK's `agreement.json` and `receipt.json`. It then says `right file` or `wrong file`.
 
+When the buyer disputes on Arc, the SDK pins `agreement.json` and `delivered.png` together, as one IPFS folder, and the payment records the folder's path. Jurors open the folder, run `sha256sum delivered.png` and compare the result with the SHA-256 in `agreement.json` (see [template/arc/](../template/arc/README.md)). The delivered file is the buyer's claim: the buyer could pin any file.
+
 Both pictures are drawn in code with Node's zlib, no image tool: [images/bulbs.ts](images/bulbs.ts). `npm run images` writes them again.
 
 ## Running it on Arc
 
 Copy `.env.example` to `.env`, set `NETWORK=eip155:5042002`, and fill in the following:
 
-- **Keys and the merchant:** the facilitator's key, the merchant's address and key, the buyer's key, and a Pinata JWT for disputes.
+- **Keys and the merchant:** the facilitator's key, the merchant's address and key, the buyer's key, and a Pinata JWT for disputes. On Arc the folder goes through Pinata's `pinFileToIPFS`, so the JWT needs that scope.
 - **The operator:** `ARC_OPERATOR` and its deploy block `ARC_OPERATOR_BLOCK`, needed until the SDK records them. Put `ARC_OPERATOR` in `CUSTOM_OPERATOR_ALLOWLIST` too.
 
 On Arc, gas and the arbitration cost are paid in USDC, the chain's native coin:
@@ -68,7 +70,7 @@ Every Arc scenario starts by buying the picture and checking the file.
 A dispute on Arc returns the ForeignGateway's local dispute ID, not a Court case number: the case exists only once the dispute reaches Arbitrum. The scenario then follows the dispute to its end, printing each step once:
 
 ```
-dispute 3 opened in 0x…: 10000 disputed, arbitration cost 2.545 USDC, agreement /ipfs/Qm…
+dispute 3 opened in 0x…: 10000 disputed, arbitration cost 2.545 USDC, agreement and delivered file /ipfs/bafy…
 waiting for the case on Arbitrum
 dispute 3: sent, on its way to Arbitrum
 dispute 3: on Arbitrum, waiting for the case on Arbitrum
@@ -101,7 +103,7 @@ npm run settle -- <action> <paymentHash> [amount]
 | `settle` | Applies what came back to Arc for the latest dispute. |
 | `claimRefund` | Claims the juror fees of every case that could not be opened. |
 
-On Arc, `dispute` prints the local dispute ID and stops; `follow` takes over from there.
+On Arc, `dispute` pins the agreement with `delivered.png`, as the scenarios do, prints the local dispute ID and stops; `follow` takes over from there.
 
 ### RPCs
 
@@ -141,7 +143,7 @@ npm run build:x402 && npm install && npm test && npm run typecheck
 The tests are offline:
 
 - **The shop:** a real purchase through x402's own server and middleware against a fake facilitator, with the SDK's buyer and a fresh key. It checks the 402's bytes, the cheat modes and the file check.
-- **The dispute:** goes through the SDK's gateway client over mocked chain clients, with a mocked pinner and IPFS gateway.
+- **The dispute:** goes through the SDK's gateway client over mocked chain clients, with a mocked pinner and IPFS gateway: the folder holds the agreement and the cracked bulb received.
 - **Following:** runs over a scripted `status`.
 
 The SDK's log reads over capped RPCs are tested in the SDK, against fake RPCs that cap ranges.

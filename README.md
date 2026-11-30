@@ -128,13 +128,16 @@ The `HomeGateway` may fail to create the case, for instance when it runs out of 
 
 ### Juror information
 
-The Court runs data mappings on Arbitrum only and sees the `HomeGateway` as the case's arbitrable, so the Arc template, [template/arc/](template/arc/), has no mappings. Its text gives jurors the path to the payment: the case number, the `HomeGateway`'s `disputeIDtoHash`, the `ForeignGateway`'s `disputeHashtoDisputeData`, then the operator's `getCaseData`, with the commands and explorer links. Its policy, [template/arc/policy.md](template/arc/policy.md), asks whether the merchant delivered the image the offer names by its SHA-256. The template is not registered yet: it is registered on Arbitrum Sepolia before the operator is deployed, see [template/arc/README.md](template/arc/README.md). Its ID and the dispute window are governor settings, `changeTemplate` and `changeDisputeWindow`, and a new window applies to payments authorized or reopened afterwards.
+The Court runs data mappings on Arbitrum only and sees the `HomeGateway` as the case's arbitrable, so the Arc template, [template/arc/](template/arc/), has no mappings. Its text gives jurors the path to the payment: the case number, the `HomeGateway`'s `disputeIDtoHash`, the `ForeignGateway`'s `disputeHashtoDisputeData`, then the operator's `getCaseData`, with the commands and explorer links. Its policy, [template/arc/policy.md](template/arc/policy.md), asks whether the merchant delivered the image the offer names by its SHA-256.
+
+When the buyer disputes, the SDK pins one IPFS folder: the agreement file, `agreement.json`, unchanged and still hashing to the payment's salt, and the file the buyer received, `delivered.png`. The agreement URI the payment records is the folder's, checked by the SDK before and after pinning. Jurors open the folder from `getCaseData(localDisputeID).agreementURI`, run `sha256sum delivered.png` and compare the result with the SHA-256 in `agreement.json`, at `paymentRequired.resource.description`. No Arbitrum gas and no contract change are needed for it. The template is not registered yet: it is registered on Arbitrum Sepolia before the operator is deployed, see [template/arc/README.md](template/arc/README.md). Its ID and the dispute window are governor settings, `changeTemplate` and `changeDisputeWindow`, and a new window applies to payments authorized or reopened afterwards.
 
 ### Limitations of the gateway path
 
 - **One bridge.** Arc's route is Axelar alone, threshold 1.
 - **No amounts on the case page.** Jurors read the payment on Arc themselves.
-- **No evidence posted.** The SDK posts no evidence on Arbitrum; the delivered file reaches jurors only if the payer submits it through the Court, and the burden of proof is the payer's.
+- **No evidence posted.** The SDK posts no evidence on Arbitrum: jurors find the agreement and the delivered file in the folder the payment records.
+- **The delivered file is the buyer's claim.** The buyer pins it and could pin any file, so jurors judge the claim; the merchant can answer it with evidence through the Court.
 - **The bridging fee is lost** when the case cannot be created: 0.52 of the 2.545 USDC on 30 Nov 2026.
 - **No arbitration fee return** and **no exit if the Court never rules**, as above.
 - **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks.
