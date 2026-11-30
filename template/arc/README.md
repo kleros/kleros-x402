@@ -19,10 +19,10 @@ The mappings must be `[]`, not empty: the Court fills its own values into the te
 
 ## Registering it
 
-1. **Pin the policy.** `policyURI` is `/ipfs/QmbAyebH8hWNStfGQ7wysBRpJbQHLL7Wgmb7fJTemrPp2n`, the CIDv0 of `policy.md` as `ipfs add --cid-version 0` computes it; it resolves only once the file is pinned. Pin `policy.md` unchanged, then check it is served:
+1. **Pin the policy.** `policyURI` is `/ipfs/QmdpPGdjsjq7YX22YaYLvvz7MWfFDCGRRyosreWGXwcdSG`, the CIDv0 of `policy.md` as `ipfs add --cid-version 0` computes it; it resolves only once the file is pinned. Pin `policy.md` unchanged, then check it is served:
 
    ```bash
-   curl -s https://cdn.kleros.link/ipfs/QmbAyebH8hWNStfGQ7wysBRpJbQHLL7Wgmb7fJTemrPp2n | diff - template/arc/policy.md
+   curl -s https://cdn.kleros.link/ipfs/QmdpPGdjsjq7YX22YaYLvvz7MWfFDCGRRyosreWGXwcdSG | diff - template/arc/policy.md
    ```
 
    If the pinning service returns another CID (Pinata's Files API returns a CIDv1), put that one in `policyURI` instead. Any change to `policy.md` changes the CID.
@@ -33,7 +33,7 @@ The mappings must be `[]`, not empty: the Court fills its own values into the te
    cast call 0xe763d31Cb096B4bc7294012B78FC7F148324ebcb "setDisputeTemplate(string,string,string)(uint256)" kleros-x402-arc-testnet "$(cat template/arc/dispute-template.json)" "[]" --rpc-url $ARBITRUM_SEPOLIA_RPC
    ```
 
-3. **Register** on Kleros' DisputeTemplateRegistry on Arbitrum Sepolia, the one the Court indexes, about 172,000 gas:
+3. **Register** on Kleros' DisputeTemplateRegistry on Arbitrum Sepolia, the one the Court indexes, about 175,000 gas:
 
    ```bash
    cast send 0xe763d31Cb096B4bc7294012B78FC7F148324ebcb "setDisputeTemplate(string,string,string)" kleros-x402-arc-testnet "$(cat template/arc/dispute-template.json)" "[]" --rpc-url $ARBITRUM_SEPOLIA_RPC --private-key $DEPLOYER_PK

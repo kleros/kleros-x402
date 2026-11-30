@@ -137,7 +137,7 @@ The Court runs data mappings on Arbitrum only and sees the `HomeGateway` as the 
 - **No evidence posted.** The SDK posts no evidence on Arbitrum; the delivered file reaches jurors only if the payer submits it through the Court, and the burden of proof is the payer's.
 - **The bridging fee is lost** when the case cannot be created: 0.52 of the 2.545 USDC on 30 Nov 2026.
 - **No arbitration fee return** and **no exit if the Court never rules**, as above.
-- **RPCs.** Arc's `rpc.testnet.arc.network` had no DNS record on 30 Nov 2026. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks.
+- **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks.
 
 ## Repository layout
 

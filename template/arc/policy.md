@@ -16,7 +16,8 @@ description:
 1. On Arbitrum Sepolia, the HomeGateway that opened the case gives the
    dispute hash of the case number, `disputeIDtoHash(case number)`.
 2. On Arc testnet, the ForeignGateway gives the dispute's number on Arc and
-   the escrow operator, the contract that holds the payment for Kleros,
+   the escrow operator, the contract through which Kleros releases or
+   refunds the payment held in escrow,
    `disputeHashtoDisputeData(dispute hash)` (first and third values).
 3. The escrow operator gives the payment, `getCaseData(dispute number on Arc)`.
 
