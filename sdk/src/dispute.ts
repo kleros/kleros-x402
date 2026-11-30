@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   hexToBigInt,
   isHash,
@@ -19,6 +19,9 @@ import { deploymentFor, findDeployment } from "./deployments.ts";
 /** Pins `file` under `name` and returns the URI the Court resolves, e.g. `/ipfs/<cid>`. */
 export type Pinner = (file: Uint8Array<ArrayBuffer>, name: string) => Promise<string>;
 
+/** Pins `files` as one IPFS folder, each under its `name`, and returns the folder's URI, e.g. `/ipfs/<cid>`. */
+export type FolderPinner = (files: { name: string; file: Uint8Array<ArrayBuffer> }[]) => Promise<string>;
+
 export interface KlerosX402Config {
   publicClient: PublicClient<Transport, Chain>;
   /** Needed for the calls that send transactions; its account is the caller. */
@@ -30,6 +33,20 @@ export type DisputeArgs = { paymentHash: Hex; disputedAmount: bigint } & (
   | { agreementDir: string; pin: Pinner }
   | { agreementURI: string }
 );
+
+/**
+ * For `klerosX402GatewayClient`: pin the agreement and the file the payer received together, one folder holding
+ * `agreement.json` and the delivered file under its own name (e.g. `delivered.png`). The agreement URI is the folder's.
+ */
+export type DeliveryDisputeArgs = {
+  paymentHash: Hex;
+  disputedAmount: bigint;
+  /** The buyer's payment folder, where `klerosX402Fetch` wrote `<paymentHash>/agreement.json`. */
+  agreementDir: string;
+  /** The file the payer received for the payment, as it received it. Its name in the folder is its file name. */
+  deliveredFile: string;
+  pinFolder: FolderPinner;
+};
 
 /** The gateway the Court resolves `/ipfs/<cid>` through. */
 const COURT_GATEWAY = "https://cdn.kleros.link";
@@ -87,6 +104,37 @@ export async function verifiedAgreementUri(args: DisputeArgs, readSalt: () => Pr
   uri = toCourtUri(uri);
   if (!hashesToSalt(await readPinned(uri), salt)) throw new Error(`The file at ${uri} does not hash to the payment's salt`);
   return uri;
+}
+
+/**
+ * The agreement URI to put on chain for a dispute with the delivered file: the Court URI of a folder holding the
+ * agreement, `agreement.json`, and the delivered file. The agreement is checked against the payment's salt before
+ * pinning and, read back from the folder as jurors will, after; the delivered file is read back too. For the gateway
+ * client, whose jurors open the folder from the payment's case data.
+ */
+export async function verifiedAgreementFolderUri(args: DeliveryDisputeArgs, readSalt: () => Promise<bigint>): Promise<string> {
+  const name = basename(args.deliveredFile);
+  // A name the folder can hold beside the agreement, and that a URI path carries as it is.
+  if (name === AGREEMENT_FILE_NAME || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
+    throw new Error(`The delivered file cannot be pinned as ${JSON.stringify(name)}: rename it, e.g. to delivered.png`);
+  }
+  const salt = await readSalt();
+  const agreement = readFileSync(join(args.agreementDir, args.paymentHash, AGREEMENT_FILE_NAME));
+  if (!hashesToSalt(agreement, salt)) throw new Error("The local agreement does not hash to the payment's salt");
+  const delivered = readFileSync(args.deliveredFile);
+  const pinned = await args.pinFolder([
+    { name: AGREEMENT_FILE_NAME, file: agreement },
+    { name, file: delivered },
+  ]);
+  const folder = toCourtUri(pinned).replace(/\/+$/, "");
+  // Read both back as jurors will: the agreement must still be the one the payment was signed with.
+  if (!hashesToSalt(await readPinned(`${folder}/${AGREEMENT_FILE_NAME}`), salt)) {
+    throw new Error(`The file at ${folder}/${AGREEMENT_FILE_NAME} does not hash to the payment's salt`);
+  }
+  if (!Buffer.from(await readPinned(`${folder}/${name}`)).equals(delivered)) {
+    throw new Error(`The file at ${folder}/${name} is not the delivered file`);
+  }
+  return folder;
 }
 
 export function klerosX402Client(config: KlerosX402Config) {
@@ -203,5 +251,28 @@ export function pinataPinner(jwt: string): Pinner {
     const { data } = (await response.json()) as { data?: { cid?: unknown } };
     if (typeof data?.cid !== "string" || data.cid === "") throw new Error("Pinata upload returned no CID");
     return `/ipfs/${data.cid}`;
+  };
+}
+
+/**
+ * A `FolderPinner` for Pinata: one upload to its `pinFileToIPFS` endpoint, each file under `<folder>/<name>`, which
+ * Pinata pins as one folder. Read the JWT from the environment, never commit it; it needs the `pinFileToIPFS` scope.
+ * @param folder - The folder's name in Pinata; it is not part of the URI.
+ */
+export function pinataFolderPinner(jwt: string, folder = "kleros-x402-dispute"): FolderPinner {
+  return async (files) => {
+    const body = new FormData();
+    for (const { name, file } of files) body.append("file", new Blob([file]), `${folder}/${name}`);
+    body.append("pinataMetadata", JSON.stringify({ name: folder }));
+    body.append("pinataOptions", JSON.stringify({ cidVersion: 1 }));
+    const response = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${jwt}` },
+      body,
+    });
+    if (!response.ok) throw new Error(`Pinata folder upload failed with status ${response.status}`);
+    const { IpfsHash } = (await response.json()) as { IpfsHash?: unknown };
+    if (typeof IpfsHash !== "string" || IpfsHash === "") throw new Error("Pinata folder upload returned no CID");
+    return `/ipfs/${IpfsHash}`;
   };
 }

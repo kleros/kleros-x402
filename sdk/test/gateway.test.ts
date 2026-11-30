@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -328,6 +331,90 @@ test("dispute checks the agreement, pays the ForeignGateway's cost in native USD
   assert.deepEqual(writes, [{ ...writes[0], address: operator, functionName: "dispute", args: [paymentHash, 5000n, "/ipfs/QmTest/agreement.json"], value: arbitrationCost }]);
   assert.deepEqual(result, { hash: txHash, disputeID: 3n, disputedAmount: 4000n, agreementURI: "/ipfs/QmTest/agreement.json", arbitrationCost });
   assert.equal("courtUrl" in result, false, "a local dispute ID is not a Court case number");
+});
+
+/** Serves files by path as cdn.kleros.link would; anything else is a 404. */
+function gatewayServingFiles(t: { after: (fn: () => void) => void }, files: Record<string, Uint8Array | string>) {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const seen: string[] = [];
+  globalThis.fetch = async (input) => {
+    seen.push(String(input));
+    const file = files[String(input).replace("https://cdn.kleros.link", "")];
+    return file === undefined ? new Response("not found", { status: 404 }) : new Response(Buffer.from(file));
+  };
+  return seen;
+}
+
+/** The dispute transaction's receipt: the operator's DisputeOpened. */
+function disputeMined(w: World, disputeID: bigint, amount: bigint) {
+  w.receipts.set(txHash, { status: "success", logs: [{ ...ours("DisputeOpened", { _paymentHash: paymentHash, _disputeID: disputeID, _disputedAmount: amount }), address: operator }] });
+}
+
+/** The buyer's folder as klerosX402Fetch and the demo leave it: the agreement, and the file received. */
+function buyerFolder(delivered = Buffer.from("the delivered picture")) {
+  const dir = mkdtempSync(join(tmpdir(), "kleros-x402-gateway-"));
+  mkdirSync(join(dir, paymentHash));
+  writeFileSync(join(dir, paymentHash, "agreement.json"), agreement);
+  writeFileSync(join(dir, paymentHash, "delivered.png"), delivered);
+  return { dir, deliveredFile: join(dir, paymentHash, "delivered.png"), delivered };
+}
+
+test("dispute with the delivered file pins one folder, the agreement and the file, checks both read back, and puts the folder on chain", async (t) => {
+  const w = world();
+  const { kleros, writes } = clientFor(w);
+  const { dir, deliveredFile, delivered } = buyerFolder();
+  const pinned: { name: string; file: string }[][] = [];
+  const pinFolder = async (files: { name: string; file: Uint8Array }[]) => {
+    pinned.push(files.map(({ name, file }) => ({ name, file: Buffer.from(file).toString("utf8") })));
+    return "ipfs://QmFolder/";
+  };
+  const seen = gatewayServingFiles(t, { "/ipfs/QmFolder/agreement.json": agreement, "/ipfs/QmFolder/delivered.png": delivered });
+  disputeMined(w, 3n, 10000n);
+
+  const result = await kleros.dispute({ paymentHash, disputedAmount: 10000n, agreementDir: dir, deliveredFile, pinFolder });
+
+  assert.deepEqual(pinned, [[{ name: "agreement.json", file: agreement }, { name: "delivered.png", file: "the delivered picture" }]]);
+  assert.deepEqual(seen, ["https://cdn.kleros.link/ipfs/QmFolder/agreement.json", "https://cdn.kleros.link/ipfs/QmFolder/delivered.png"]);
+  assert.deepEqual(writes.map((call) => [call.functionName, call.args, call.value]), [["dispute", [paymentHash, 10000n, "/ipfs/QmFolder"], arbitrationCost]]);
+  assert.equal(result.agreementURI, "/ipfs/QmFolder", "the folder, which jurors open");
+});
+
+test("a folder whose agreement or delivered file is not the one given never reaches the chain", async (t) => {
+  const w = world();
+  const { kleros, writes } = clientFor(w);
+  const { dir, deliveredFile, delivered } = buyerFolder();
+  let pins = 0;
+  const pinFolder = async () => (pins++, "/ipfs/QmFolder");
+  const args = { paymentHash, disputedAmount: 1n, agreementDir: dir, deliveredFile, pinFolder };
+  gatewayServingFiles(t, { "/ipfs/QmFolder/agreement.json": agreement + "\n", "/ipfs/QmFolder/delivered.png": delivered });
+  await assert.rejects(kleros.dispute(args), /QmFolder\/agreement.json does not hash to the payment's salt/);
+  gatewayServingFiles(t, { "/ipfs/QmFolder/agreement.json": agreement, "/ipfs/QmFolder/delivered.png": "another picture" });
+  await assert.rejects(kleros.dispute(args), /QmFolder\/delivered.png is not the delivered file/);
+  assert.equal(pins, 2);
+
+  // Checked before anything is pinned: the local agreement, and a name the folder can hold.
+  writeFileSync(join(dir, paymentHash, "agreement.json"), agreement + " ");
+  await assert.rejects(kleros.dispute(args), /local agreement does not hash/);
+  for (const name of ["agreement.json", "my picture.png"]) {
+    const other = join(dir, name);
+    writeFileSync(other, delivered);
+    await assert.rejects(kleros.dispute({ ...args, deliveredFile: other }), /cannot be pinned as/);
+  }
+  assert.equal(pins, 2);
+  assert.deepEqual(writes, []);
+});
+
+test("The Arbitrum Sepolia flow's single-file agreement still works on the gateway client: pinned alone, its URI the file's", async (t) => {
+  const w = world();
+  const { kleros, writes } = clientFor(w);
+  const { dir } = buyerFolder();
+  const pin = async (_file: Uint8Array, name: string) => `/ipfs/QmAgreement/${name}`;
+  gatewayServingFiles(t, { "/ipfs/QmAgreement/agreement.json": agreement });
+  disputeMined(w, 4n, 1n);
+  const result = await kleros.dispute({ paymentHash, disputedAmount: 1n, agreementDir: dir, pin });
+  assert.equal(result.agreementURI, "/ipfs/QmAgreement/agreement.json");
+  assert.deepEqual(writes[0].args, [paymentHash, 1n, "/ipfs/QmAgreement/agreement.json"]);
 });
 
 test("dispute pays no arbitrator but the deployment's ForeignGateway", async (t) => {

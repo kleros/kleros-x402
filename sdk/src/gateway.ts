@@ -1,6 +1,6 @@
 import { isAddressEqual, isHash, parseEventLogs, type Account, type Chain, type Hex, type Transport, type WalletClient } from "viem";
 import { STATUS, foreignGatewayAbi, klerosGatewayCaptureAuthorizerAbi } from "./contractTypes.ts";
-import { verifiedAgreementUri, type DisputeArgs } from "./dispute.ts";
+import { verifiedAgreementFolderUri, verifiedAgreementUri, type DeliveryDisputeArgs, type DisputeArgs } from "./dispute.ts";
 import { klerosX402GatewayReader, type KlerosX402GatewayReaderConfig } from "./gatewayReader.ts";
 
 // The client of `KlerosGatewayCaptureAuthorizer`: the reader's calls, plus the ones that send transactions. The flow is
@@ -12,6 +12,12 @@ export interface KlerosX402GatewayConfig extends KlerosX402GatewayReaderConfig {
 }
 
 export type KlerosX402GatewayClient = ReturnType<typeof klerosX402GatewayClient>;
+
+/**
+ * The agreement of a gateway dispute: with the delivered file, pinned together in one folder (`pinFolder`), which the
+ * Arc template tells jurors to open; or as for `klerosX402Client`, the agreement alone or its URI.
+ */
+export type GatewayDisputeArgs = DisputeArgs | DeliveryDisputeArgs;
 
 export function klerosX402GatewayClient(config: KlerosX402GatewayConfig) {
   const { publicClient, walletClient } = config;
@@ -37,18 +43,20 @@ export function klerosX402GatewayClient(config: KlerosX402GatewayConfig) {
     ...reader,
 
     /**
-     * Payer only. Pins the agreement, pays the ForeignGateway's arbitration cost in the chain's native coin (USDC on Arc),
-     * opens the dispute and relays it to the home chain in one transaction. Returns the local dispute ID: the Court
-     * case comes later, from `courtCase` or `status`.
+     * Payer only. Pins the agreement, with the delivered file when given `deliveredFile` and `pinFolder`, pays the
+     * ForeignGateway's arbitration cost in the chain's native coin (USDC on Arc), opens the dispute and relays it to the
+     * home chain in one transaction. Returns the local dispute ID: the Court case comes later, from `courtCase` or
+     * `status`.
      */
-    async dispute(args: DisputeArgs) {
+    async dispute(args: GatewayDisputeArgs) {
       const signer = wallet();
       // The hash is also the name of the folder the buyer client stores the payment in.
       if (!isHash(args.paymentHash)) throw new Error(`Not a payment hash: ${args.paymentHash}`);
-      const agreementURI = await verifiedAgreementUri(args, async () => {
+      const readSalt = async () => {
         const info = await publicClient.readContract({ ...contract, functionName: "getPaymentInfo", args: [args.paymentHash] });
         return info.salt;
-      });
+      };
+      const agreementURI = "pinFolder" in args ? await verifiedAgreementFolderUri(args, readSalt) : await verifiedAgreementUri(args, readSalt);
       const arbitrator = await publicClient.readContract({ ...contract, functionName: "arbitrator" });
       // The fee goes to the arbitrator: only to the one this deployment names.
       if (!isAddressEqual(arbitrator, foreignGateway)) throw new Error(`The operator's arbitrator ${arbitrator} is not the ForeignGateway ${foreignGateway}`);

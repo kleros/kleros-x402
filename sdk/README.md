@@ -111,7 +111,8 @@ Until the SDK records the Arc operator, pass it in, to `klerosX402PaymentOption`
 
 The client takes a second public client, on Arbitrum Sepolia, to follow the case there. Besides `payment` (which adds `capturedAmount`, what the merchant was paid so far), `caseData`, `payerAccept`, `merchantRefund`, `captureIfUnchallenged` and `executeRuling`, as above:
 
-- `dispute(args)`, payer: as above, but returns the ForeignGateway's local dispute ID, which is not the Court case number; there is no case until the dispute reaches Arbitrum.
+- `dispute(args)`, payer: as above, but returns the ForeignGateway's local dispute ID, which is not the Court case number; there is no case until the dispute reaches Arbitrum. It takes a third form of the agreement, which the Arc template expects:
+  - `{ agreementDir, deliveredFile, pinFolder }` pins the agreement and the file the payer received as one IPFS folder: `agreement.json`, unchanged, and the delivered file under its own name, e.g. `delivered.png`. The agreement URI on chain is the folder's, `/ipfs/<cid>`, so jurors find both from the payment. The agreement is checked against the payment's salt before pinning and, read back from the folder through `cdn.kleros.link`, after; the delivered file is read back too. `pinFolder` is any `(files) => Promise<string>` that pins the files as one folder and returns its `/ipfs/<cid>`, `<cid>` or `ipfs://<cid>`; `pinataFolderPinner(jwt)` uses Pinata's `pinFileToIPFS`. The delivered file is the payer's claim: the SDK pins whatever file it is given.
 - `courtCase(disputeID)`, anyone: the case number and its Court link, from the HomeGateway's `CrossChainDisputeIncoming`; `undefined` while the case is not created yet.
 - `settle(disputeID)`, anyone: once the ruling, or the failure to create the case, is back on Arc, runs `ForeignGateway.executeRuling` and then the operator's `executeRuling` if it deferred the settlement.
 - `claimRefund(disputeID)`, anyone: pays the juror fees of a dispute the Court could not open to the payer. The bridging fee is lost, and the call reverts while the gateway's keeper holds the fees.
@@ -120,11 +121,17 @@ The client takes a second public client, on Arbitrum Sepolia, to follow the case
 Arc's RPCs cap `eth_getLogs` by block range: rpc.testnet.arc.io at 10,000 blocks, about 85 minutes, and arc-testnet.drpc.org at 100, while a case takes hours. `status` and `courtCase` read their logs in ranges the RPC answers, so plain viem clients are enough. They ask for 10,000 blocks at a time on the escrow's chain and 10,000,000 on the Court's, halve the range while the RPC refuses it, and keep what they read, so polling the same client reads only the new blocks. `logPaging: { maxRange }` and `homeLogPaging: { maxRange }` in the config set the ranges. `logPager`, exported here and from `kleros-x402-sdk/gateway-reader`, reads any other logs the same way.
 
 ```ts
-import { klerosX402GatewayClient } from "kleros-x402-sdk";
+import { klerosX402GatewayClient, pinataFolderPinner } from "kleros-x402-sdk";
 
 const kleros = klerosX402GatewayClient({ publicClient, walletClient, homePublicClient, deployments });
 
-const { disputeID } = await kleros.dispute({ paymentHash, disputedAmount: 10000n, agreementDir: "./payments", pin });
+const { disputeID } = await kleros.dispute({
+  paymentHash,
+  disputedAmount: 10000n,
+  agreementDir: "./payments",
+  deliveredFile: `./payments/${paymentHash}/delivered.png`, // the file received for the payment
+  pinFolder: pinataFolderPinner(process.env.PINATA_JWT!),
+});
 const { stage, dispute, failedDisputes } = await kleros.status(paymentHash, { fromBlock });
 await kleros.settle(disputeID); // once dispute.step is "ruling-received" or "failure-received"
 await kleros.claimRefund(failedDisputes[0].disputeID); // a case that could not be opened
