@@ -555,6 +555,29 @@ test("a case that could not be opened: the failure comes back, the payment reope
   assert.deepEqual(status.failedDisputes, [{ disputeID: 7n, refund: "claimed" }]);
 });
 
+test("status reads the logs up to a block the payment's state is in: a failure that reopened the payment is listed", async () => {
+  const w = world();
+  const { kleros, publicClient } = clientFor(w);
+  disputed(w, 7n, 4000n);
+  backOnArc(w, 7n, 0n, true);
+  // The gateway applies the failure while the payment read is in flight: the state comes from the block after it.
+  const fake = publicClient as unknown as { readContract: (call: Call) => Promise<unknown> };
+  const readContract = fake.readContract.bind(fake);
+  let applied = false;
+  fake.readContract = async (call) => {
+    if (call.functionName === "payments" && !applied) {
+      await new Promise((resolve) => setImmediate(resolve));
+      applied = true;
+      reopened(w, 7n);
+    }
+    return readContract(call);
+  };
+  const status = await kleros.status(paymentHash);
+  assert.equal(status.payment?.status, "Authorized");
+  assert.equal(status.payment?.disputeWindowEnd, REOPENED_END);
+  assert.deepEqual(status.failedDisputes, [{ disputeID: 7n, refund: "claimable" }], "the DisputeCreationFailed the state reflects");
+});
+
 test("two failures, then a dispute the Court rules for the payer: both refunds listed, the latest dispute followed", async () => {
   const w = world();
   const { kleros } = clientFor(w);

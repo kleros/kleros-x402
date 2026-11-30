@@ -243,14 +243,17 @@ export function klerosX402GatewayReader(config: KlerosX402GatewayReaderConfig) {
     /**
      * A payment's stage, from both chains' state and the operator's logs: what a page shows and what to call next.
      * Needs `homePublicClient`, and a `fromBlock` until the deployment records the operator's deploy block. The logs
-     * are read up to the block whose time is `now`, in chunks the RPC answers (`logPaging`); polling the same
-     * reader reads only the new blocks.
+     * are read up to the block whose time is `now`, read after the payment, so they hold every event its state
+     * reflects; in chunks the RPC answers (`logPaging`); polling the same reader reads only the new blocks.
      */
     async status(paymentHash: Hex, range: KlerosX402LogRange = {}): Promise<KlerosX402PaymentStatus> {
       home();
       const fromBlock = range.fromBlock ?? deployment.fromBlock;
       if (fromBlock === undefined) throw new Error(`fromBlock is required on ${network}: the payment's authorization block or earlier`);
-      const [read, { timestamp: now, number: head }] = await Promise.all([payment(paymentHash), publicClient.getBlock()]);
+      // The payment first, then the block: a block read alongside could be older than the state, and the logs would
+      // miss an event the state already shows, such as the DisputeCreationFailed that reopened it.
+      const read = await payment(paymentHash);
+      const { timestamp: now, number: head } = await publicClient.getBlock();
       if (read.status === "None") return { stage: "not-found", now, failedDisputes: [] };
 
       const allLogs = await operatorLogs(
