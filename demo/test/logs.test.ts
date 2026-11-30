@@ -129,3 +129,23 @@ test("other filters and other calls are not mixed up", async () => {
   assert.deepEqual((await client.getLogs({ ...statusQuery(800n), toBlock: 950n })).map(idOf), [3n]);
   assert.equal(await client.getBlockNumber({ cacheTime: 0 }), 1_200n);
 });
+
+test("the options viem passes with a request reach the RPC, for logs and for every other call", async () => {
+  const seen: unknown[] = [];
+  const inner = (() => ({
+    config: { key: "fake", name: "fake", request: undefined, retryCount: 0, retryDelay: 0, timeout: 0, type: "fake" },
+    value: undefined,
+    async request({ method }: { method: string }, options?: unknown) {
+      seen.push([method, options]);
+      return method === "eth_blockNumber" ? "0x10" : method === "eth_getLogs" ? [] : "0x1";
+    },
+  })) as unknown as Parameters<typeof longLogs>[0];
+  const { request } = longLogs(inner, { maxRange: 100n })({});
+  await request({ method: "eth_chainId" }, { retryCount: 0 });
+  await request({ method: "eth_getLogs", params: [{ address: operator, fromBlock: "0x1" }] }, { dedupe: true });
+  assert.deepEqual(seen, [
+    ["eth_chainId", { retryCount: 0 }],
+    ["eth_blockNumber", { dedupe: true }],
+    ["eth_getLogs", { dedupe: true }],
+  ]);
+});

@@ -6,7 +6,7 @@
  * - it keeps what it read, up to `recheck` blocks below the latest, so the next poll of the same filter reads only the
  *   new blocks. The last `recheck` blocks are read again each time, in case the node answering was behind.
  */
-import { hexToBigInt, numberToHex, type EIP1193RequestFn, type Hex, type Transport } from "viem";
+import { hexToBigInt, numberToHex, type EIP1193RequestFn, type EIP1193RequestOptions, type Hex, type Transport } from "viem";
 
 type LogFilter = { address?: unknown; topics?: unknown; fromBlock?: string; toBlock?: string; blockHash?: Hex };
 type RpcLog = { blockNumber: Hex };
@@ -21,12 +21,12 @@ export interface LongLogsOptions {
 export function longLogs(transport: Transport, { maxRange, recheck = 64n }: LongLogsOptions): Transport {
   return (params) => {
     const base = transport(params);
-    const request = base.request as (args: { method: string; params?: unknown }) => Promise<unknown>;
+    const request = base.request as (args: { method: string; params?: unknown }, options?: EIP1193RequestOptions) => Promise<unknown>;
     let range = maxRange; // The chunk the RPC last answered.
     let answered = 0n; // The largest chunk it ever answered: a refusal at or under it is not about the range.
     const kept = new Map<string, { from: bigint; to: bigint; logs: RpcLog[] }>();
 
-    async function scan(filter: LogFilter, from: bigint, to: bigint): Promise<RpcLog[]> {
+    async function scan(filter: LogFilter, from: bigint, to: bigint, options?: EIP1193RequestOptions): Promise<RpcLog[]> {
       const logs: RpcLog[] = [];
       let chunk = range;
       for (let start = from; start <= to; ) {
@@ -36,7 +36,7 @@ export function longLogs(transport: Transport, { maxRange, recheck = 64n }: Long
           const page = (await request({
             method: "eth_getLogs",
             params: [{ ...filter, fromBlock: numberToHex(start), toBlock: numberToHex(end) }],
-          })) as RpcLog[];
+          }, options)) as RpcLog[];
           logs.push(...page);
           if (span > answered) answered = span;
           start = end + 1n;
@@ -50,8 +50,8 @@ export function longLogs(transport: Transport, { maxRange, recheck = 64n }: Long
     }
 
     const blockOf = (log: RpcLog) => hexToBigInt(log.blockNumber);
-    async function getLogs(filter: LogFilter): Promise<RpcLog[]> {
-      const latest = hexToBigInt((await request({ method: "eth_blockNumber" })) as Hex);
+    async function getLogs(filter: LogFilter, options?: EIP1193RequestOptions): Promise<RpcLog[]> {
+      const latest = hexToBigInt((await request({ method: "eth_blockNumber" }, options)) as Hex);
       const tag = (block: string | undefined) =>
         block === undefined || ["latest", "safe", "finalized", "pending"].includes(block) ? latest : block === "earliest" ? 0n : hexToBigInt(block as Hex);
       const from = tag(filter.fromBlock);
@@ -61,24 +61,24 @@ export function longLogs(transport: Transport, { maxRange, recheck = 64n }: Long
       const key = JSON.stringify([filter.address, filter.topics]).toLowerCase();
       const known = kept.get(key);
       if (known && known.from <= from && from <= known.to + 1n) {
-        const fresh = to > known.to ? await scan(filter, known.to + 1n, to) : [];
+        const fresh = to > known.to ? await scan(filter, known.to + 1n, to, options) : [];
         if (stable > known.to) {
           known.logs.push(...fresh.filter((log) => blockOf(log) <= stable));
           known.to = stable;
         }
         return [...known.logs, ...fresh.filter((log) => blockOf(log) > known.to)].filter((log) => blockOf(log) >= from && blockOf(log) <= to);
       }
-      const fresh = await scan(filter, from, to);
+      const fresh = await scan(filter, from, to, options);
       if (stable >= from) kept.set(key, { from, to: stable, logs: fresh.filter((log) => blockOf(log) <= stable) });
       return fresh;
     }
 
     return {
       ...base,
-      request: (async (args: { method: string; params?: unknown }) => {
+      request: (async (args: { method: string; params?: unknown }, options?: EIP1193RequestOptions) => {
         const [filter] = (args.params ?? []) as [LogFilter?];
-        if (args.method !== "eth_getLogs" || !filter || filter.blockHash) return request(args);
-        return getLogs(filter);
+        if (args.method !== "eth_getLogs" || !filter || filter.blockHash) return request(args, options);
+        return getLogs(filter, options);
       }) as EIP1193RequestFn,
     };
   };
