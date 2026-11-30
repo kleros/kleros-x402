@@ -109,10 +109,41 @@ npm run settle -- <action> <paymentHash> [amount]
 
 where `action` is `payment` to read it, `payerAccept`, `merchantRefund <amount>`, `dispute <amount>`, `captureIfUnchallenged` or `executeRuling`. Amounts are in the token's base units, as in the 402: the demo's price of 0.01 USDC is `10000`. `dispute` pins the agreement from `demo/payments/` and prints the Court case.
 
+## Gateway path: Arc testnet
+
+`KlerosGatewayCaptureAuthorizer` is the same operator with a Veashi `ForeignGateway` as its arbitrator, for an escrow on a chain without the Court. On Arc testnet it is the operator of Coinbase's canonical escrow, `0xf96815976523E00e65Be8f34cA5e64b4f41EB19c`, and ERC-3009 collector, `0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88`, the addresses x402 already knows, so the rails need no patch there; the payment token is Arc's USDC. The case is heard by court 8 on Arbitrum Sepolia, which the gateways reach over Axelar. The contract is not deployed yet and no x402 case has run on Arc; the gateways' lightbulb demo ran Arc case 216 there and back on 25 Nov 2026.
+
+The offer, the payment and the window are as above. The dispute and the ruling cross chains:
+
+1. **The dispute.** The payer calls `dispute` with `arbitrationCost(arbitratorExtraData)` in Arc's native USDC: 2.545 USDC for 3 jurors on 30 Nov 2026, 2.025 for the jurors and 0.52 for the Axelar round trip. The operator creates the dispute on the `ForeignGateway` and relays it in the same transaction. Its dispute ID is the gateway's local one.
+2. **The case.** Axelar delivers the dispute to the `HomeGateway` on Arbitrum Sepolia, `0x4c36FFA35Ce17CbDEeEB3582288828B933faCbA5`, which creates the case and pays the Court from its own ETH. Its `CrossChainDisputeIncoming` event, indexed by the operator and the local dispute ID, gives the case number.
+3. **The ruling.** The `HomeGateway` sends the ruling back. Once it is on Arc, anyone calls `ForeignGateway.executeRuling(localDisputeID)`, which calls the operator's `rule`; settlement is as above, `executeRuling(paymentHash)` included.
+
+### When the case cannot be created
+
+The `HomeGateway` may fail to create the case, for instance when it runs out of ETH. Once its creation timeout has passed, 6 hours on the testnet, anyone sends the failure back, and `ForeignGateway.executeRuling(localDisputeID)` calls the operator's `onDisputeCreationFailed` instead of `rule`:
+
+- **The payment is open again.** It returns to `Authorized` with nothing disputed and a new dispute window from that moment, and `DisputeCreationFailed` names the dispute. The payer can dispute again, under a new local dispute ID, or let the window pass so the merchant is paid. A remainder captured when the dispute opened stays captured: `capturedAmount` counts every capture, so nothing is captured twice.
+- **The juror fees go back to the payer** through `claimRefund(localDisputeID)`, which anyone can call, once per failed dispute. It is not part of the callback because the gateway refuses the refund while its keeper holds the fees; it can be retried later. The bridging part of the fee is not refunded.
+
+### Juror information
+
+The Court runs data mappings on Arbitrum only and sees the `HomeGateway` as the case's arbitrable, so the Arc template, [template/arc/](template/arc/), has no mappings. Its text gives jurors the path to the payment: the case number, the `HomeGateway`'s `disputeIDtoHash`, the `ForeignGateway`'s `disputeHashtoDisputeData`, then the operator's `getCaseData`, with the commands and explorer links. Its policy, [template/arc/policy.md](template/arc/policy.md), asks whether the merchant delivered the image the offer names by its SHA-256. The template is registered on Arbitrum Sepolia, see [template/arc/README.md](template/arc/README.md); its ID and the dispute window are governor settings, `changeTemplate` and `changeDisputeWindow`, and a new window applies to payments authorized or reopened afterwards.
+
+### Limitations of the gateway path
+
+- **One bridge.** Arc's route is Axelar alone, threshold 1.
+- **No amounts on the case page.** Jurors read the payment on Arc themselves.
+- **No evidence posted.** The SDK posts no evidence on Arbitrum; the delivered file reaches jurors only if the payer submits it through the Court, and the burden of proof is the payer's.
+- **The bridging fee is lost** when the case cannot be created: 0.52 of the 2.545 USDC on 30 Nov 2026.
+- **No arbitration fee return** and **no exit if the Court never rules**, as above.
+- **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks.
+
 ## Repository layout
 
 - [src/KlerosCaptureAuthorizer.sol](src/KlerosCaptureAuthorizer.sol): the operator, with its Foundry tests under [test/](test/).
-- [template/](template/): dispute template, data mappings and the juror policy.
+- [src/KlerosGatewayCaptureAuthorizer.sol](src/KlerosGatewayCaptureAuthorizer.sol): the operator for the gateway path, with its tests under [test/](test/) and an Arc fork test under [test/fork/](test/fork/).
+- [template/](template/): dispute template, data mappings and the juror policy; [template/arc/](template/arc/) for the gateway path on Arc.
 - [script/](script/): the deploy scripts.
 - [sdk/](sdk/): the TypeScript SDK for merchants and buyers, with its own [README](sdk/README.md).
 - [demo/](demo/): the rails of the demo, x402's facilitator and merchant server built from their 2.32.0 release, and the buyer and settlement scripts on the SDK.
