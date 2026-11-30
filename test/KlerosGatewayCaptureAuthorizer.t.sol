@@ -2970,7 +2970,8 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
     }
 
     /// @dev The gateway's refund reverts while its keeper holds the fees: the claim reverts and the payment is
-    ///      untouched; the claim works once the fees are back.
+    ///      untouched. The live gateway pays refunds from its juror-fee ledger, juror fees paid in minus those
+    ///      withdrawn, which only new disputes refill: the claim works once another dispute has paid juror fees in.
     function test_claimRefund_gatewayRevert_doesNotTouchPayment() public {
         AuthCaptureEscrow.PaymentInfo memory paymentInfo = _authorize();
         bytes32 paymentHash = _hash(paymentInfo);
@@ -2994,10 +2995,25 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
         // The payment goes on meanwhile, and the refund can still be claimed later.
         vm.warp(_payment(paymentHash).disputeWindowEnd);
         ca.captureIfUnchallenged(paymentHash);
-        gateway.returnJurorFees{value: JUROR_FEES}();
+        // Native sent to the gateway is not juror fees: the ledger is unchanged and the claim still reverts.
+        vm.deal(address(gateway), address(gateway).balance + JUROR_FEES);
+        vm.expectRevert(MockForeignGateway.InsufficientFees.selector);
         ca.claimRefund(disputeID);
-        assertEq(payer.balance, payerBefore + JUROR_FEES);
+        // Another payment's dispute pays its juror fees in.
+        AuthCaptureEscrow.PaymentInfo memory other = _paymentInfo();
+        other.salt = 2;
+        ca.authorize(other, AMOUNT, address(collector), _sign(other));
+        uint256 otherID = _dispute(other, AMOUNT);
+        assertEq(gateway.availableJurorFees(), JUROR_FEES);
+        uint256 payerBeforeClaim = payer.balance;
+        ca.claimRefund(disputeID);
+        assertEq(payer.balance, payerBeforeClaim + JUROR_FEES);
         assertEq(token.balanceOf(merchant), AMOUNT);
+        assertEq(gateway.availableJurorFees(), 0);
+        // Its own refund, were it to fail too, would wait for the next dispute.
+        gateway.failCreation(otherID);
+        vm.expectRevert(MockForeignGateway.InsufficientFees.selector);
+        ca.claimRefund(otherID);
     }
 
     function test_claimRefund_revert_unknownDispute() public {

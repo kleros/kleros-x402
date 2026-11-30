@@ -40,7 +40,7 @@ contract MockForeignGateway is IForeignGateway {
     uint256 public bridgingFee; // Bridging fee per dispute, in native currency. Never refunded.
     uint256 public nextDisputeID = 1; // The live gateway's localDisputeID starts at 1.
     uint256 public nextMessageId = 1;
-    uint256 public availableJurorFees; // Juror fees collected and not withdrawn by the keeper or refunded.
+    uint256 public availableJurorFees; // The live gateway's totalFeesForJurors - sumJurorFeesWithdrawn: juror fees paid in by disputes, minus those the keeper withdrew or refunds paid.
     address public keeper = address(0xBEEF); // Receives the fees the keeper withdraws.
     uint256 public override homeChainID = 421614; // Arbitrum Sepolia.
     address public override homeGateway =
@@ -251,11 +251,6 @@ contract MockForeignGateway is IForeignGateway {
         availableJurorFees = 0;
         (bool success, ) = keeper.call{value: amount}("");
         if (!success) revert TransferFailed();
-    }
-
-    /// @dev The keeper brings juror fees back.
-    function returnJurorFees() external payable {
-        availableJurorFees += msg.value;
     }
 
     /// @dev Sets the fees of disputes created from now on.
