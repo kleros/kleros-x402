@@ -140,7 +140,7 @@ When the buyer disputes, the SDK pins one IPFS folder: the agreement file, `agre
 - **The delivered file is the buyer's claim.** The buyer pins it and could pin any file, so jurors judge the claim; the merchant can answer it with evidence through the Court.
 - **The bridging fee is lost** when the case cannot be created: 0.52 of the 2.545 USDC on 30 Nov 2026.
 - **No arbitration fee return** and **no exit if the Court never rules**, as above.
-- **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks.
+- **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks, and `https://rpc.testnet.arc.io` to 10,000. The SDK reads its logs in ranges the RPC answers, so a plain viem client follows a case for as long as it takes.
 
 ## Repository layout
 
