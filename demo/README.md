@@ -110,12 +110,12 @@ viem's default Arc RPC, `rpc.testnet.arc.network`, does not resolve. The two tha
 - **`https://rpc.testnet.arc.io`:** the scripts' default (`ARC_RPC_URL`). It serves `eth_getLogs` over up to 10,000 blocks, but it has no `eth_simulateV1`.
 - **`https://arc-testnet.drpc.org`:** the facilitator's default (`EVM_RPC_URL`). It has the `eth_simulateV1` that x402's custom-operator check needs, but serves `eth_getLogs` over 100 blocks only.
 
-The SDK's `status` reads a payment's logs from its authorization block to the latest block, and Arc makes about two blocks a second. On rpc.testnet.arc.io, 10,000 blocks is about 85 minutes, less than a case takes. So the scripts' clients read logs through [logs.ts](logs.ts):
+The SDK's `status` reads a payment's logs from its authorization block to the latest block, and Arc makes about two blocks a second. On rpc.testnet.arc.io, 10,000 blocks is about 85 minutes, less than a case takes. The SDK reads them in ranges the RPC answers, so the scripts use plain viem clients:
 
-- **Splitting:** it splits a range into chunks, halving them while the RPC refuses.
+- **Splitting:** it splits a range into chunks of 10,000 blocks, halving them while the RPC refuses: on arc-testnet.drpc.org it settles at 78. `logPaging: { maxRange }` on the client sets the size.
 - **Remembering:** it keeps what it read, so each poll reads only the new blocks.
 
-It does the same for the case lookup on Arbitrum Sepolia, which reads from the HomeGateway's first block.
+It does the same for the case lookup on Arbitrum Sepolia, which reads from the HomeGateway's first block, 10,000,000 blocks at a time (`homeLogPaging`), and keeps a case once found.
 
 ## Files
 
@@ -143,4 +143,5 @@ The tests are offline:
 - **The shop:** a real purchase through x402's own server and middleware against a fake facilitator, with the SDK's buyer and a fresh key. It checks the 402's bytes, the cheat modes and the file check.
 - **The dispute:** goes through the SDK's gateway client over mocked chain clients, with a mocked pinner and IPFS gateway.
 - **Following:** runs over a scripted `status`.
-- **logs.ts:** tested against a fake node that caps ranges.
+
+The SDK's log reads over capped RPCs are tested in the SDK, against fake RPCs that cap ranges.

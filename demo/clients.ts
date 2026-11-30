@@ -5,7 +5,6 @@ import { klerosX402Client, klerosX402Fetch, klerosX402GatewayClient, type Kleros
 import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { arbitrumSepolia, arcTestnet } from "viem/chains";
-import { longLogs } from "./logs.ts";
 import { ARBITRUM_SEPOLIA_RPC_URL, ARC_RPC_URL, deployments, onArc } from "./network.ts";
 import { IMAGE_PATH } from "./shop.ts";
 
@@ -44,11 +43,12 @@ export function kleros(key: Hex) {
 
 /**
  * The gateway client on Arc, signing with `key`, following the case on Arbitrum Sepolia; `mined` waits for one of its
- * transactions; `range` says where a payment's log reads start. Both chains' RPCs cap eth_getLogs, hence `longLogs`.
+ * transactions; `range` says where a payment's log reads start. Both chains' RPCs cap eth_getLogs: the SDK reads its
+ * logs in ranges they answer, 10,000 blocks at a time on Arc by default (rpc.testnet.arc.io's cap).
  */
 export function gateway(key: Hex) {
-  const publicClient = createPublicClient({ chain: arcTestnet, transport: longLogs(http(ARC_RPC_URL), { maxRange: 10_000n }) });
-  const homePublicClient = createPublicClient({ chain: arbitrumSepolia, transport: longLogs(http(ARBITRUM_SEPOLIA_RPC_URL), { maxRange: 10_000_000n }) });
+  const publicClient = createPublicClient({ chain: arcTestnet, transport: http(ARC_RPC_URL) });
+  const homePublicClient = createPublicClient({ chain: arbitrumSepolia, transport: http(ARBITRUM_SEPOLIA_RPC_URL) });
   const walletClient = createWalletClient({ account: privateKeyToAccount(key), chain: arcTestnet, transport: http(ARC_RPC_URL) });
   const client = klerosX402GatewayClient({ publicClient, walletClient, homePublicClient, deployments: deployments() });
 
