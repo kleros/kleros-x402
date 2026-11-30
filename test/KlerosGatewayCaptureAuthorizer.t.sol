@@ -400,6 +400,24 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
         assertTrue(relayed);
     }
 
+    /// @dev A zero governor could never set the template, still the placeholder at deploy, nor the window.
+    function test_constructor_revert_zeroGovernor() public {
+        vm.expectRevert(
+            KlerosGatewayCaptureAuthorizer.InvalidGovernor.selector
+        );
+        new KlerosGatewayCaptureAuthorizer({
+            _escrow: escrow,
+            _arbitrator: gateway,
+            _arbitratorExtraData: extraData,
+            _disputeWindow: DISPUTE_WINDOW,
+            _arbitrationBuffer: ARBITRATION_BUFFER,
+            _refuseToArbitrateCapturesToMerchant: true,
+            _governor: address(0),
+            _templateId: 0,
+            _templateUri: ""
+        });
+    }
+
     // ************************************* //
     // *            authorize              * //
     // ************************************* //
@@ -3056,6 +3074,20 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
         vm.prank(newGovernor);
         ca.changeDisputeWindow(1 hours);
         assertEq(ca.disputeWindow(), 1 hours);
+    }
+
+    /// @dev Handing the contract to the zero address would freeze the template and the window for good.
+    function test_changeGovernor_revert_zeroAddress() public {
+        vm.prank(governor);
+        vm.expectRevert(
+            KlerosGatewayCaptureAuthorizer.InvalidGovernor.selector
+        );
+        ca.changeGovernor(address(0));
+        assertEq(ca.governor(), governor);
+
+        vm.prank(governor);
+        ca.changeTemplate(TEMPLATE_ID + 1, "");
+        assertEq(ca.templateId(), TEMPLATE_ID + 1);
     }
 
     function test_changeDisputeWindow_governorOnly() public {

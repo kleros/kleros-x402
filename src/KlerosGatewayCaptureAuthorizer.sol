@@ -94,7 +94,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     /// @param _disputeWindow How long the payer may dispute after authorization. Changeable by the governor.
     /// @param _arbitrationBuffer Minimum time reserved after the dispute window for arbitration and ruling execution.
     /// @param _refuseToArbitrateCapturesToMerchant Whether ruling 0 is treated as a merchant win (true) or a payer win (false).
-    /// @param _governor The governor.
+    /// @param _governor The governor. Not zero: the template is set through it.
     /// @param _templateId The dispute template ID, registered on the home chain. Changeable by the governor.
     /// @param _templateUri The dispute template URI, at most 1024 bytes; usually empty. Changeable by the governor.
     constructor(
@@ -120,6 +120,7 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
             _arbitratorExtraData.length <= MAX_EXTRA_DATA_LENGTH,
             ExtraDataTooLong()
         );
+        require(_governor != address(0), InvalidGovernor());
         escrow = _escrow;
         arbitrator = _arbitrator;
         arbitratorExtraData = _arbitratorExtraData;
@@ -136,9 +137,10 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     // ************************************* //
 
     /// @notice Changes the governor.
-    /// @param _governor The new governor.
+    /// @param _governor The new governor. Not zero: no one could change the window or the template again.
     function changeGovernor(address _governor) external {
         require(msg.sender == governor, GovernorOnly());
+        require(_governor != address(0), InvalidGovernor());
         governor = _governor;
         emit GovernorChanged(_governor);
     }
@@ -695,5 +697,6 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     error InvalidDisputeWindow(uint256 _disputeWindow);
     error TemplateUriTooLong();
     error ExtraDataTooLong();
+    error InvalidGovernor();
     error ChargeDisabled();
 }
