@@ -7,7 +7,7 @@ import { getAddress, isAddressEqual, keccak256, toBytes, zeroAddress, type Accou
 import { privateKeyToAccount } from "viem/accounts";
 import { AUTH_CAPTURE_ESCROW_V1_1_ADDRESS, EIP3009_TOKEN_COLLECTOR_ADDRESS, type AuthCaptureEip3009Payload } from "@x402/evm";
 import type { PaymentRequired } from "@x402/core/types";
-import { deploymentFor, findDeployment, type KlerosX402Deployments, type KlerosX402GatewayDeployment } from "../src/deployments.ts";
+import { deploymentFor, findDeployment, withOperator, type KlerosX402Deployments, type KlerosX402GatewayDeployment } from "../src/deployments.ts";
 import { klerosX402PaymentOption } from "../src/merchant.ts";
 import { createPayment, selectRequirements, type KlerosX402BuyerConfig } from "../src/buyer.ts";
 import { klerosX402Client } from "../src/dispute.ts";
@@ -48,6 +48,13 @@ test("overrides come before the SDK's entries, and a placeholder operator still 
   assert.equal(deploymentFor("eip155:421614", deployed), findDeployment("eip155:421614"), "other networks keep the SDK's entry");
   assert.throws(() => deploymentFor(ARC, { [ARC]: arcPlaceholder }), /not deployed on eip155:5042002 yet/);
   assert.throws(() => deploymentFor("eip155:8453", deployed), /no deployment on eip155:8453/);
+});
+
+test("withOperator puts a deployed operator, and a gateway operator's deploy block, into the SDK's entry", () => {
+  assert.deepEqual(withOperator(ARC, operator, 74900000n), { [ARC]: { ...arcPlaceholder, operator, fromBlock: 74900000n } });
+  assert.deepEqual(withOperator("eip155:421614", operator), { "eip155:421614": { ...findDeployment("eip155:421614"), operator } });
+  assert.equal(deploymentFor(ARC, withOperator(ARC, operator)).operator, operator);
+  assert.throws(() => withOperator("eip155:8453", operator), /no deployment on eip155:8453/);
 });
 
 test("the merchant's Arc route names the overriding operator and the canonical escrow, and fails without one", () => {

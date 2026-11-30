@@ -78,3 +78,13 @@ export function deploymentFor(network: string, overrides?: KlerosX402Deployments
   if (isAddressEqual(deployment.operator, zeroAddress)) throw new Error(`Kleros x402 is not deployed on ${network} yet`);
   return deployment;
 }
+
+/**
+ * `deployments` with the SDK's entry for `network` and `operator` in it: for an operator deployed after this SDK version.
+ * @param fromBlock - A gateway operator's deploy block, where its log reads start.
+ */
+export function withOperator(network: string, operator: Address, fromBlock?: bigint): KlerosX402Deployments {
+  const deployment = findDeployment(network);
+  if (!deployment) throw new Error(`Kleros x402 has no deployment on ${network}`);
+  return { [network]: deployment.kind === "gateway" ? { ...deployment, operator, fromBlock } : { ...deployment, operator } };
+}

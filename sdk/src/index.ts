@@ -16,6 +16,7 @@ export {
 export {
   deploymentFor,
   findDeployment,
+  withOperator,
   type KlerosX402CourtDeployment,
   type KlerosX402Deployment,
   type KlerosX402Deployments,
