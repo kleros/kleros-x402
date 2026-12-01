@@ -53,6 +53,16 @@ interface IArcForeignGateway is IForeignGateway {
 
     function pendingRefunds(uint256 _disputeID) external view returns (bytes32);
 
+    function governor() external view returns (address);
+
+    function getDefaultOracles() external view returns (OracleSelection memory);
+
+    function setDefaultOracles(uint256[] calldata _oracleIDs, uint256 _threshold) external;
+
+    function arbitrationCost(bytes calldata _extraData, uint256[] calldata _oracleIDs) external view returns (uint256);
+
+    function oracleBridgingCost(uint256 _oracleID) external view returns (uint256);
+
     function onMessage(
         uint256 _messageId,
         uint256 _sourceChainId,
@@ -121,6 +131,13 @@ contract ArcGatewayForkTest is Test {
     uint256 constant ARC_CHAIN_ID = 5042002;
     uint256 constant ARBITRUM_SEPOLIA = 421614;
     address constant HOME_GATEWAY = 0x4c36FFA35Ce17CbDEeEB3582288828B933faCbA5;
+    // Oracles on the gateway (read on chain 1 Dec 2026): 0 Axelar (the default), 1 CCTP v2, 2 LayerZero (disabled).
+    uint256 constant AXELAR_ORACLE = 0;
+    uint256 constant CCTP_ORACLE = 1;
+    address constant CCTP_REPORTER_ARC = 0x9b9cA362e4083B9B026c5e7bEa08bE7eF98b0ed9;
+    address constant CCTP_ADAPTER_ARB = 0xbba523D13159CB5C019e94b0114E8f66094aB0aF;
+    address constant CCTP_ADAPTER_ARC = 0x03C865fF4349e302EBb896a2c0619edA329eb551;
+    address constant CCTP_TRANSMITTER = 0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275; // MessageTransmitterV2.
 
     uint256 constant DISPUTE_WINDOW = 10 minutes;
     uint256 constant ARBITRATION_BUFFER = 7 days;
@@ -476,5 +493,83 @@ contract ArcGatewayForkTest is Test {
         vm.prank(address(GATEWAY));
         ca.rule(secondID, RULING_MERCHANT);
         assertEq(USDC.balanceOf(merchant), AMOUNT);
+    }
+
+    /// @dev Once the gateway's governor sends setDefaultOracles([1], 1), the operator's plain createDispute goes
+    ///      over CCTP v2 (oracle 1) with no change to the operator: it pays the lower cost (no Axelar fee), the
+    ///      CCTP reporter hands Circle's MessageTransmitterV2 one message for the CCTP adapter on Arbitrum Sepolia,
+    ///      and the ruling is accepted from the CCTP adapter on Arc. The switch is pranked in the fork only.
+    function test_fork_cctpDefault_disputeRelayedOverCctp_thenRuled() public {
+        uint256 defaultCost = GATEWAY.arbitrationCost(extraData);
+        bool wasAxelar = _defaultIsAxelar();
+        uint256[] memory cctp = new uint256[](1);
+        cctp[0] = CCTP_ORACLE;
+        (address reporter, address arbAdapter, address arcAdapter, bool enabled) = GATEWAY.oracles(CCTP_ORACLE);
+        assertTrue(enabled, "CCTP oracle enabled");
+        assertEq(reporter, CCTP_REPORTER_ARC);
+        assertEq(arbAdapter, CCTP_ADAPTER_ARB);
+        assertEq(arcAdapter, CCTP_ADAPTER_ARC);
+
+        vm.prank(GATEWAY.governor());
+        GATEWAY.setDefaultOracles(cctp, 1);
+
+        uint256 cost = GATEWAY.arbitrationCost(extraData);
+        assertEq(cost, GATEWAY.arbitrationCost(extraData, cctp), "default cost = CCTP cost");
+        if (wasAxelar) {
+            assertEq(
+                defaultCost - cost,
+                GATEWAY.oracleBridgingCost(AXELAR_ORACLE) - GATEWAY.oracleBridgingCost(CCTP_ORACLE),
+                "cheaper by the Axelar fee"
+            );
+        }
+
+        AuthCaptureEscrow.PaymentInfo memory paymentInfo = _authorize();
+        bytes32 paymentHash = ESCROW.getHash(paymentInfo);
+        uint256 nativeBefore = payer.balance;
+        vm.recordLogs();
+        vm.prank(payer);
+        uint256 disputeID = ca.dispute{value: cost}(paymentHash, AMOUNT, "");
+        assertEq(payer.balance, nativeBefore - cost, "paid the exact cost");
+
+        bytes32 disputeHash = GATEWAY.disputeIDtoHash(disputeID);
+        (, , , bool relayed, , , ) = GATEWAY.disputeHashtoDisputeData(disputeHash);
+        assertTrue(relayed, "relayed in the same transaction");
+        IArcForeignGateway.OracleSelection memory selection = GATEWAY.getDisputeOracles(disputeHash);
+        assertEq(selection.oracleIDs.length, 1);
+        assertEq(selection.oracleIDs[0], CCTP_ORACLE, "the dispute rides CCTP");
+        assertEq(selection.threshold, 1);
+
+        // Exactly one CCTP message, Arc (26) -> Arbitrum Sepolia (3), to the CCTP adapter, relayable by anyone.
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 sent;
+        bytes memory message;
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter == CCTP_TRANSMITTER && logs[i].topics[0] == keccak256("MessageSent(bytes)")) {
+                sent++;
+                message = abi.decode(logs[i].data, (bytes));
+            }
+        }
+        assertEq(sent, 1, "one CCTP message");
+        assertEq(uint32(bytes4(_slice(message, 4, 4))), 26, "source domain Arc");
+        assertEq(uint32(bytes4(_slice(message, 8, 4))), 3, "destination domain Arbitrum Sepolia");
+        assertEq(bytes32(_slice(message, 44, 32)), bytes32(uint256(uint160(CCTP_REPORTER_ARC))), "sender");
+        assertEq(bytes32(_slice(message, 76, 32)), bytes32(uint256(uint160(CCTP_ADAPTER_ARB))), "recipient");
+        assertEq(bytes32(_slice(message, 108, 32)), bytes32(0), "any relayer may deliver");
+        assertEq(uint32(bytes4(_slice(message, 140, 4))), 2000, "finalized only");
+
+        uint256 payerBefore = USDC.balanceOf(payer);
+        _deliverAndExecute(disputeID, abi.encode(disputeHash, RULING_PAYER));
+        assertEq(USDC.balanceOf(payer), payerBefore + AMOUNT, "refunded");
+        assertEq(uint256(_status(paymentHash)), uint256(KlerosGatewayCaptureAuthorizer.Status.Voided));
+    }
+
+    function _defaultIsAxelar() internal view returns (bool) {
+        IArcForeignGateway.OracleSelection memory d = GATEWAY.getDefaultOracles();
+        return d.oracleIDs.length == 1 && d.oracleIDs[0] == AXELAR_ORACLE;
+    }
+
+    function _slice(bytes memory _b, uint256 _start, uint256 _len) internal pure returns (bytes memory out) {
+        out = new bytes(_len);
+        for (uint256 i = 0; i < _len; i++) out[i] = _b[_start + i];
     }
 }

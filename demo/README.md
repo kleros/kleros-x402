@@ -3,7 +3,7 @@
 The rails of the demo: x402's merchant server and facilitator, the SDK's buyer, and scripts for what happens while a payment is in escrow. They run on one of two networks, set by `NETWORK` in `.env`:
 
 - **Arbitrum Sepolia** (`eip155:421614`, the default): the operator `KlerosCaptureAuthorizer` with the Court on the same chain. The merchant sells `/weather`. This is the run in the [repository README](../README.md#demo).
-- **Arc testnet** (`eip155:5042002`): the operator `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway. The Court is on Arbitrum Sepolia, reached over Axelar. The merchant is an image shop that sometimes cheats.
+- **Arc testnet** (`eip155:5042002`): the operator `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway. The Court is on Arbitrum Sepolia, reached over Axelar by default (CCTP v2 once the gateway's default changes). The merchant is an image shop that sometimes cheats.
 
 This page covers Arc. The Arbitrum Sepolia commands are the same and are described in the repository README.
 
@@ -35,7 +35,7 @@ Copy `.env.example` to `.env`, set `NETWORK=eip155:5042002`, and fill in the fol
 On Arc, gas and the arbitration cost are paid in USDC, the chain's native coin:
 
 - **Facilitator:** pays the gas for `authorize`.
-- **Buyer:** pays the price, plus 2.545 USDC per dispute (the ForeignGateway's `arbitrationCost` on 30 Nov 2026, juror fees and Axelar), plus gas.
+- **Buyer:** pays the price, plus 2.545 USDC per dispute (the ForeignGateway's `arbitrationCost` on 30 Nov 2026, juror fees and Axelar; 2.025 once CCTP v2 is the default), plus gas.
 - **Merchant:** pays gas for refunds.
 
 Circle's faucet gives test USDC.
@@ -138,7 +138,7 @@ cd ../sdk && npm install && npm run build && cd ../demo
 npm run build:x402 && npm install && npm test && npm run typecheck
 ```
 
-`build:x402` builds the x402 packages from the submodule ([build-x402.sh](build-x402.sh)). It also applies [x402-arbitrum-sepolia-escrow.patch](x402-arbitrum-sepolia-escrow.patch) and reverts it afterwards: the patch adds the PoC's own escrow on Arbitrum Sepolia to x402's table. Arc needs no patch, because it has Coinbase's canonical escrow and collector, which x402 knows already; [test/x402-build.test.ts](test/x402-build.test.ts) checks both.
+`build:x402` builds the x402 packages from the submodule ([build-x402.sh](build-x402.sh)). It also applies [x402-arbitrum-sepolia-escrow.patch](x402-arbitrum-sepolia-escrow.patch) and reverts it afterwards: the patch adds the PoC's own escrow on Arbitrum Sepolia to x402's table. Arc needs no address patch, because it has Coinbase's canonical escrow and collector, which x402 knows already; [test/x402-build.test.ts](test/x402-build.test.ts) checks both. The build also applies [x402-arc-gas-token.patch](x402-arc-gas-token.patch) the same way: on Arc the facilitator pays gas in USDC, the payment token, and unpatched x402 reports every settle there as failed after the payment is in escrow (x402-foundation/x402#4554).
 
 The tests are offline:
 
