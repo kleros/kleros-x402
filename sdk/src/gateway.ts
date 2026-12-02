@@ -107,7 +107,7 @@ export function klerosX402GatewayClient(config: KlerosX402GatewayConfig) {
       return result;
     },
 
-    /** Anyone. Pays a failed dispute's juror fees to the payer; reverts while the gateway's keeper holds the fees. */
+    /** Anyone. Pays a failed dispute's juror fees to the payer; reverts while the gateway's unwithdrawn juror-fee balance is below the refund. */
     claimRefund: async (disputeID: bigint) => wallet().writeContract({ ...contract, functionName: "claimRefund", args: [disputeID] }),
 
     /** Payer only. Releases the payment to the merchant before the dispute window ends. */

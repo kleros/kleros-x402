@@ -129,7 +129,7 @@ export interface FollowOptions {
 
 /**
  * Anyone. Pays the payer the juror fees of every dispute Arbitrum could not create. The gateway's refund reverts while
- * its keeper holds the fees: that is reported, and the claim can be made again later.
+ * its unwithdrawn juror-fee balance is below the refund: that is reported, and the claim can be made again later.
  */
 export async function claimRefunds(client: Pick<ArcClient, "claimRefund">, paymentHash: Hex, status: KlerosX402PaymentStatus, { mined, log }: Pick<FollowOptions, "mined" | "log">) {
   for (const { disputeID, refund } of status.failedDisputes) {
@@ -143,7 +143,7 @@ export async function claimRefunds(client: Pick<ArcClient, "claimRefund">, payme
       log(`dispute ${disputeID}: juror fees refunded to the buyer in ${hash}`);
     } catch (error) {
       log(
-        `dispute ${disputeID}: juror fees not refunded yet (${reason(error)}); the gateway's keeper may still hold them, ` +
+        `dispute ${disputeID}: juror fees not refunded yet (${reason(error)}); the gateway's juror-fee balance may be short, ` +
           `claim again with: npm run settle -- claimRefund ${paymentHash}`,
       );
     }

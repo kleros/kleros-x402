@@ -163,7 +163,7 @@ test("a refund the gateway cannot pay yet is reported with how to claim it later
   assert.deepEqual(lines.slice(1), [
     "dispute 2: juror fees already refunded to the buyer",
     'dispute 3: juror fees not refunded yet (The contract function "claimRefund" reverted with the following signature: 0x356680b7); ' +
-      `the gateway's keeper may still hold them, claim again with: npm run settle -- claimRefund ${paymentHash}`,
+      `the gateway's juror-fee balance may be short, claim again with: npm run settle -- claimRefund ${paymentHash}`,
   ]);
 });
 

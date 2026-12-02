@@ -33,7 +33,7 @@ interface IForeignGateway is IArbitratorV2 {
     function executeRuling(uint256 _disputeID) external;
 
     /// @dev Pays a failed dispute's juror fees to `_beneficiary`. Only the dispute's arbitrable may call it. Reverts
-    ///      while the gateway's keeper holds the fees.
+    ///      while the gateway's unwithdrawn juror-fee balance is below the refund.
     /// @param _disputeID The local dispute ID.
     /// @param _beneficiary Who receives the refund.
     function claimRefund(uint256 _disputeID, address _beneficiary) external;

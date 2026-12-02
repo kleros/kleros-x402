@@ -85,7 +85,7 @@ It reads the payment every 30 seconds through the SDK's `status`. Once the rulin
 
 ### When Arbitrum cannot open the case
 
-If the HomeGateway cannot create the case, the failure comes back over the bridge instead of a ruling. Following then shows `Arbitrum could not create the case` and applies the failure on Arc. The payment is open to dispute again, with a new dispute window. It then claims the juror fees for the buyer with the operator's `claimRefund`; the bridging fee is lost. The gateway's refund reverts while its keeper still holds the fees; the script says so, and `npm run settle -- claimRefund <paymentHash>` claims again later. If the buyer does not dispute again, the merchant is paid when the window closes, as usual.
+If the HomeGateway cannot create the case, the failure comes back over the bridge instead of a ruling. Following then shows `Arbitrum could not create the case` and applies the failure on Arc. The payment is open to dispute again, with a new dispute window. It then claims the juror fees for the buyer with the operator's `claimRefund`; the bridging fee is lost. The gateway's refund reverts while its unwithdrawn juror-fee balance is below the refund (for example after keeper withdrawals); the script says so, and `npm run settle -- claimRefund <paymentHash>` claims again later. If the buyer does not dispute again, the merchant is paid when the window closes, as usual.
 
 ### One call at a time
 

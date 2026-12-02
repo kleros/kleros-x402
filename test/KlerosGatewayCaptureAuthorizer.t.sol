@@ -2969,7 +2969,7 @@ contract KlerosGatewayCaptureAuthorizerTest is Test {
         assertEq(token.balanceOf(payer), PAYER_BALANCE);
     }
 
-    /// @dev The gateway's refund reverts while its keeper holds the fees: the claim reverts and the payment is
+    /// @dev The gateway's refund reverts while its juror-fee balance is short: the claim reverts and the payment is
     ///      untouched. The live gateway pays refunds from its juror-fee ledger, juror fees paid in minus those
     ///      withdrawn, which only new disputes refill: the claim works once another dispute has paid juror fees in.
     function test_claimRefund_gatewayRevert_doesNotTouchPayment() public {
