@@ -28,7 +28,7 @@ test("the Arc entry is a gateway deployment against the canonical escrow, its op
   assert.equal(arcPlaceholder.kind, "gateway");
   assert.ok(isAddressEqual(arcPlaceholder.operator, zeroAddress));
   assert.throws(() => deploymentFor(ARC), /not deployed on eip155:5042002 yet/);
-  // The canonical addresses, as x402 knows them: Arc needs no x402 patch.
+  // The canonical addresses, as x402 knows them: no address patch for Arc (settling there needs the gas patch).
   assert.equal(arcPlaceholder.authCaptureEscrow, AUTH_CAPTURE_ESCROW_V1_1_ADDRESS);
   assert.equal(arcPlaceholder.tokenCollector, EIP3009_TOKEN_COLLECTOR_ADDRESS);
   for (const address of [arcPlaceholder.authCaptureEscrow, arcPlaceholder.tokenCollector, arcPlaceholder.foreignGateway, arcPlaceholder.homeGateway]) {
@@ -66,7 +66,7 @@ test("the merchant's Arc route names the overriding operator and the canonical e
   assert.throws(() => klerosX402PaymentOption({ network: ARC, token }), /not deployed on eip155:5042002 yet/);
 });
 
-// Anvil's second default key: public, never funded on a real network.
+// Anvil's second default key, which is public: never fund it.
 const account = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
 
 function arcOffer(captureAuthorizer: string) {

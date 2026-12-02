@@ -48,6 +48,8 @@ Created once, when the program starts, and used as `fetch` for every request fro
 
 On a 402 the SDK pays the first offer into our operator that fits those limits and refuses anything else, binds the payment to the 402 by signing with the agreement's hash as salt, and writes `agreement.json` and `receipt.json` under `dir/<paymentHash>/`. Keep the directory: the agreement is what the payer pins when disputing.
 
+The SDK also runs in a browser, where it reads and writes no files. There, pass `store` instead of `dir`: an object with `saveAgreement(paymentHash, agreement)` and `saveReceipt(paymentHash, receipt)`, which the SDK calls where it would write the two files. Keep the agreement bytes as they are: a dispute pins them unchanged. `klerosX402Fetch` throws without `dir` or `store`, and uses `store` when given both.
+
 ```ts
 import { privateKeyToAccount } from "viem/accounts";
 import { klerosX402Fetch } from "kleros-x402-sdk";
@@ -73,8 +75,9 @@ Created once from viem clients on the same chain, the wallet client only for the
 - `dispute({ paymentHash, disputedAmount, ...agreement })`, payer, while the window is open: pins the agreement, pays the arbitration cost, opens the Kleros dispute and returns the Court case. The agreement is checked against the payment's salt before pinning and again after reading it back through `cdn.kleros.link`.
   - `paymentHash`: the payment's key, from the buyer's `receipt.json`.
   - `disputedAmount`: what the payer claims back, clamped to what is still disputable.
-  - The agreement, one of two forms:
+  - The agreement, one of three forms:
     - `{ agreementDir, pin }` to pin it now: `agreementDir` is the buyer's payment folder, where `klerosX402Fetch` wrote it; `pin` is any `(file, name) => Promise<string>` that pins the file and returns `/ipfs/<cid>`, `<cid>` or `ipfs://<cid>`, from a party's own IPFS node, any pinning service, or `pinataPinner`, the one the SDK currently ships.
+    - `{ agreement, pin }` to pin it now in a browser: `agreement` is the bytes the buyer's `store` was given, pinned as they are.
     - `{ agreementURI }` when it is already pinned. Or `""` for disputes without an agreement, and jurors then establish the offer from the evidence the payer submits through the Court.
 - `captureIfUnchallenged(paymentHash)`, anyone: pays the merchant once the window closed without a dispute.
 - `executeRuling(paymentHash)`, anyone: settles a ruling the arbitrator could not settle in its own transaction.
@@ -111,11 +114,12 @@ Until the SDK records the Arc operator, pass it in, to `klerosX402PaymentOption`
 
 The client takes a second public client, on Arbitrum Sepolia, to follow the case there. Besides `payment` (which adds `capturedAmount`, what the merchant was paid so far), `caseData`, `payerAccept`, `merchantRefund`, `captureIfUnchallenged` and `executeRuling`, as above:
 
-- `dispute(args)`, payer: as above, but returns the ForeignGateway's local dispute ID, which is not the Court case number; there is no case until the dispute reaches Arbitrum. It takes a third form of the agreement, which the Arc template expects:
+- `dispute(args)`, payer: as above, but returns the ForeignGateway's local dispute ID, which is not the Court case number; there is no case until the dispute reaches Arbitrum. It also takes the agreement together with the file the payer received, which the Arc template expects, in two forms:
   - `{ agreementDir, deliveredFile, pinFolder }` pins the agreement and the file the payer received as one IPFS folder: `agreement.json`, unchanged, and the delivered file, named `delivered` plus its own extension (e.g. `delivered.png`) whatever its local name, as the juror text expects (`deliveredFileName`). The agreement URI on chain is the folder's, `/ipfs/<cid>`, so jurors find both from the payment. The agreement is checked against the payment's salt before pinning and, read back from the folder through `cdn.kleros.link`, after; the delivered file is read back too. `pinFolder` is any `(files) => Promise<string>` that pins the files as one folder and returns its `/ipfs/<cid>`, `<cid>` or `ipfs://<cid>`; `pinataFolderPinner(jwt)` uses Pinata's `pinFileToIPFS`. The delivered file is the payer's claim: the SDK pins whatever file it is given. The Arc template and policy tell jurors to open `delivered.png`, so on Arc keep the file under that name, as the demo does.
+  - `{ agreement, delivered, pinFolder }` in a browser: the same with bytes, `agreement` as the buyer's `store` was given it and `delivered` as `{ name, file }`. Only the extension of `name` is used.
 - `courtCase(disputeID)`, anyone: the case number and its Court link, from the HomeGateway's `CrossChainDisputeIncoming`; `undefined` while the case is not created yet.
 - `settle(disputeID)`, anyone: once the ruling, or the failure to create the case, is back on Arc, runs `ForeignGateway.executeRuling` and then the operator's `executeRuling` if it deferred the settlement.
-- `claimRefund(disputeID)`, anyone: pays the juror fees of a dispute the Court could not open to the payer. The bridging fee is lost, and the call reverts while the gateway's keeper holds the fees.
+- `claimRefund(disputeID)`, anyone: pays the juror fees of a dispute the Court could not open to the payer. The bridging fee is lost, and the call reverts while the gateway's unwithdrawn juror-fee balance is below the refund, for example after the keeper withdrew fees.
 - `status(paymentHash, { fromBlock })`, anyone: the payment's stage, for scripts and pages. `fromBlock` is the payment's authorization block or earlier; it defaults to the operator's deploy block once the SDK records it.
 
 Arc's RPCs cap `eth_getLogs` by block range: rpc.testnet.arc.io at 10,000 blocks, about 85 minutes, and arc-testnet.drpc.org at 100, while a case takes hours. `status` and `courtCase` read their logs in ranges the RPC answers, so plain viem clients are enough. They ask for 10,000 blocks at a time on the escrow's chain and 10,000,000 on the Court's, halve the range while the RPC refuses it, and keep what they read, so polling the same client reads only the new blocks. `logPaging: { maxRange }` and `homeLogPaging: { maxRange }` in the config set the ranges. `logPager`, exported here and from `kleros-x402-sdk/gateway-reader`, reads any other logs the same way.

@@ -1,6 +1,6 @@
 # Arc testnet dispute template
 
-The dispute template and the juror policy for `KlerosGatewayCaptureAuthorizer` on Arc testnet, whose cases are heard by court 8 on Arbitrum Sepolia through the Veashi gateways. **Not registered yet**: registering it is a step of the Arc deployment, before the operator is deployed.
+The dispute template and the juror policy for `KlerosGatewayCaptureAuthorizer` on Arc testnet, whose cases are heard by court 8 on Arbitrum Sepolia through the Veashi gateways. **Registered** on Arbitrum Sepolia as template 204, on 30 Nov 2026 at 19:12:08 UTC: Kleros' DisputeTemplateRegistry `0xe763d31Cb096B4bc7294012B78FC7F148324ebcb`, tx `0x45e7092f71c8f0f2591dca2ee7a1e796207a9ff4157f7ddf8ddb487e50d0964c`, block 333972979. The steps in [Registering it](#registering-it) are for registering it again after a change.
 
 - [dispute-template.json](dispute-template.json): the case page. Its data mappings are `[]`.
 - [policy.md](policy.md): the juror policy, [template/policy.md](../policy.md) adapted to this case: the offer names an image by its SHA-256, and the question is whether the merchant delivered that file.
@@ -45,10 +45,10 @@ The mappings must be `[]`, not empty: the Court fills its own values into the te
 3. **Register** on Kleros' DisputeTemplateRegistry on Arbitrum Sepolia, the one the Court indexes, about 190,000 gas (`cast estimate` on 30 Nov 2026):
 
    ```bash
-   cast send 0xe763d31Cb096B4bc7294012B78FC7F148324ebcb "setDisputeTemplate(string,string,string)" kleros-x402-arc-testnet "$(cat template/arc/dispute-template.json)" "[]" --rpc-url $ARBITRUM_SEPOLIA_RPC --private-key $DEPLOYER_PK
+   cast send 0xe763d31Cb096B4bc7294012B78FC7F148324ebcb "setDisputeTemplate(string,string,string)" kleros-x402-arc-testnet "$(cat template/arc/dispute-template.json)" "[]" --rpc-url $ARBITRUM_SEPOLIA_RPC --account <name>
    ```
 
-   The template ID is the first indexed argument of the registry's `DisputeTemplate` event in the receipt.
+   The template ID is the first indexed argument of the registry's `DisputeTemplate` event in the receipt. `$(cat ...)` strips the file's final newline, so the registered JSON is the file without it. Template 204 is registered that way.
 
 4. **Use the ID** as the operator's `_templateId` when deploying it on Arc, with an empty `_templateUri`: the Court does not read the URI of a gateway case. For an operator already deployed, the governor calls `changeTemplate(templateId, "")`; disputes relayed from then on use it.
 

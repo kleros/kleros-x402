@@ -131,7 +131,8 @@ contract ArcGatewayForkTest is Test {
     uint256 constant ARC_CHAIN_ID = 5042002;
     uint256 constant ARBITRUM_SEPOLIA = 421614;
     address constant HOME_GATEWAY = 0x4c36FFA35Ce17CbDEeEB3582288828B933faCbA5;
-    // Oracles on the gateway (read on chain 1 Dec 2026): 0 Axelar (the default), 1 CCTP v2, 2 LayerZero (disabled).
+    // Oracles on the gateway (read on chain 2 Dec 2026): 0 Axelar, 1 CCTP v2, 2 LayerZero (disabled).
+    // The default is CCTP v2 since 2 Dec 2026, Axelar before.
     uint256 constant AXELAR_ORACLE = 0;
     uint256 constant CCTP_ORACLE = 1;
     address constant CCTP_REPORTER_ARC = 0x9b9cA362e4083B9B026c5e7bEa08bE7eF98b0ed9;
@@ -141,7 +142,7 @@ contract ArcGatewayForkTest is Test {
 
     uint256 constant DISPUTE_WINDOW = 10 minutes;
     uint256 constant ARBITRATION_BUFFER = 7 days;
-    uint256 constant TEMPLATE_ID = 0; // Not registered yet: the fork never reaches the home chain.
+    uint256 constant TEMPLATE_ID = 0; // 0 on purpose: the fork never reaches the home chain. The live operator uses 204.
     uint120 constant AMOUNT = 10_000; // 0.01 USDC, the demo's price.
     uint256 constant USDC_TO_NATIVE = 1e12; // 6 -> 18 decimals.
     uint256 constant RULING_PAYER = 1;

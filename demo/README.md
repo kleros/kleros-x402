@@ -70,14 +70,14 @@ Every Arc scenario starts by buying the picture and checking the file.
 A dispute on Arc returns the ForeignGateway's local dispute ID, not a Court case number: the case exists only once the dispute reaches Arbitrum. The scenario then follows the dispute to its end, printing each step once:
 
 ```
-dispute 3 opened in 0x…: 10000 disputed, arbitration cost 2.545 USDC, agreement and delivered file /ipfs/bafy…
+dispute 5 opened in 0x…: 10000 disputed, arbitration cost 2.025 USDC, agreement and delivered file /ipfs/bafy…
 waiting for the case on Arbitrum
-dispute 3: sent, on its way to Arbitrum
-dispute 3: on Arbitrum, waiting for the case on Arbitrum
-dispute 3: on Arbitrum, case 217: https://v2-testnet.kleros.builders/#/cases/217/overview
-dispute 3: case 217 ruled, refund the buyer; the ruling is on its way back to Arc
-dispute 3: the ruling is back on Arc, refund the buyer
-dispute 3: applied on Arc, ForeignGateway.executeRuling in 0x…, then the operator's executeRuling in 0x…
+dispute 5: sent, on its way to Arbitrum
+dispute 5: on Arbitrum, waiting for the case on Arbitrum
+dispute 5: on Arbitrum, case 224: https://v2-testnet.kleros.builders/#/cases/224/overview
+dispute 5: case 224 ruled, refund the buyer; the ruling is on its way back to Arc
+dispute 5: the ruling is back on Arc, refund the buyer
+dispute 5: applied on Arc, ForeignGateway.executeRuling in 0x…
 settled by the ruling, refund the buyer: 0 of 10000 paid to the merchant
 ```
 

@@ -361,7 +361,8 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
     ///         `disputeWindow`: the payer may dispute again, or the merchant is paid as normal once it passes.
     /// @dev Only the payment's current dispute, while Disputed, can fail; past these checks this function never
     ///      reverts and makes no external call. It does not claim the juror fees: the gateway's refund reverts while
-    ///      its keeper holds them, which would revert the gateway's call. `claimRefund` does it, any time later.
+    ///      its unwithdrawn juror-fee balance is below the refund (for example after the keeper withdrew fees),
+    ///      which would revert the gateway's call. `claimRefund` does it, any time later.
     ///      Whatever was captured at dispute time stays captured: `capturedAmount` keeps it out of later captures.
     /// @param _disputeID The ForeignGateway's local dispute ID.
     function onDisputeCreationFailed(uint256 _disputeID) external {
@@ -378,8 +379,9 @@ contract KlerosGatewayCaptureAuthorizer is IKlerosGatewayCaptureAuthorizer {
 
     /// @notice Pays the juror fees of a dispute the home chain could not create to the payer, who paid them.
     ///         Permissionless. The bridging part of the fee is not refunded.
-    /// @dev Reverts while the gateway's keeper holds the fees, or if the refund was already claimed; it never
-    ///      changes the payment. Each failed dispute of a payment is claimed on its own.
+    /// @dev Reverts while the gateway's unwithdrawn juror-fee balance is below the refund (for example after the
+    ///      keeper withdrew fees), or if the refund was already claimed; it never changes the payment. Each failed
+    ///      dispute of a payment is claimed on its own.
     /// @param _disputeID The ForeignGateway's local dispute ID named in `DisputeCreationFailed`.
     function claimRefund(uint256 _disputeID) external {
         bytes32 paymentHash = disputeToPayment[_disputeID];
