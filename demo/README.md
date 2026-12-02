@@ -3,7 +3,7 @@
 The rails of the demo: x402's merchant server and facilitator, the SDK's buyer, and scripts for what happens while a payment is in escrow. They run on one of two networks, set by `NETWORK` in `.env`:
 
 - **Arbitrum Sepolia** (`eip155:421614`, the default): the operator `KlerosCaptureAuthorizer` with the Court on the same chain. The merchant sells `/weather`. This is the run in the [repository README](../README.md#demo).
-- **Arc testnet** (`eip155:5042002`): the operator `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway. The Court is on Arbitrum Sepolia, reached over Axelar by default (CCTP v2 once the gateway's default changes). The merchant is an image shop that sometimes cheats.
+- **Arc testnet** (`eip155:5042002`): the operator `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway. The Court is on Arbitrum Sepolia, reached over CCTP v2 by default since 2 Dec 2026 (Axelar before). The merchant is an image shop that sometimes cheats.
 
 This page covers Arc. The Arbitrum Sepolia commands are the same and are described in the repository README.
 
@@ -35,7 +35,7 @@ Copy `.env.example` to `.env`, set `NETWORK=eip155:5042002`, and fill in the fol
 On Arc, gas and the arbitration cost are paid in USDC, the chain's native coin:
 
 - **Facilitator:** pays the gas for `authorize`.
-- **Buyer:** pays the price, plus 2.545 USDC per dispute (the ForeignGateway's `arbitrationCost` on 30 Nov 2026, juror fees and Axelar; 2.025 once CCTP v2 is the default), plus gas.
+- **Buyer:** pays the price, plus 2.025 USDC per dispute (the ForeignGateway's `arbitrationCost` since 2 Dec 2026, juror fees only over CCTP v2; 2.545 over Axelar before), plus gas.
 - **Merchant:** pays gas for refunds.
 
 Circle's faucet gives test USDC.

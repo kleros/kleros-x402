@@ -50,7 +50,7 @@ const deployments: KlerosX402Deployments = {
     tokenCollector: "0xE96E9f608fE62a8A8A29cf1B9BBAE33799DaF8e3",
     courtUrl: "https://v2-testnet.kleros.builders",
   },
-  // Arc testnet, the canonical escrow and collector; the Court is on Arbitrum Sepolia, reached over Veashi (Axelar by default; CCTP v2 wired).
+  // Arc testnet, the canonical escrow and collector; the Court is on Arbitrum Sepolia, reached over Veashi (CCTP v2 by default since 2 Dec 2026; Axelar before).
   "eip155:5042002": {
     kind: "gateway",
     operator: zeroAddress, // Not deployed yet.

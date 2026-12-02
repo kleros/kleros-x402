@@ -8,7 +8,7 @@ import {IArbitratorV2} from "./IArbitratorV2.sol";
 /// @notice The Veashi ForeignGateway calls this repo makes. Signatures copied from kleros/kleros-v2 at d361a298
 ///         (PR #2604), the source of the live ForeignGateway on Arc testnet, 0x9b2F1d258F7ded62874807c6DD15247b5C6Cff37.
 ///         `createDispute(uint256,bytes)` and `arbitrationCost(bytes)` come from IArbitratorV2 and use the default
-///         oracle selection (Arc: Axelar, threshold 1, until the gateway's governor makes CCTP v2 the default).
+///         oracle selection (Arc: CCTP v2, threshold 1, since 2 Dec 2026; Axelar before).
 interface IForeignGateway is IArbitratorV2 {
     /// @dev Sends a created dispute to the home chain. Only the dispute's arbitrable can relay it, once.
     /// @param _foreignDisputeID The local dispute ID returned by `createDispute`.

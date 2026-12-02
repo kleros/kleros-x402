@@ -105,7 +105,7 @@ await kleros.caseData(disputeID); // what the Court shows for the case
 
 ## Arc testnet: the gateway path
 
-On Arc the operator is `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway; the Court is on Arbitrum Sepolia, reached over Axelar by default (CCTP v2 once the gateway's default changes). Merchant and buyer code is the same, with `network: "eip155:5042002"`, the USDC token `0x3600000000000000000000000000000000000000` (6 decimals, `token: { name: "USDC", version: "2" }`), and the canonical escrow, which x402 knows without a patch. The arbitration cost is paid in Arc's native coin, which is also USDC, with 18 decimals: 2.545 USDC on 30 Nov 2026, 2.025 over CCTP v2.
+On Arc the operator is `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway; the Court is on Arbitrum Sepolia, reached over CCTP v2 by default since 2 Dec 2026 (Axelar before). Merchant and buyer code is the same, with `network: "eip155:5042002"`, the USDC token `0x3600000000000000000000000000000000000000` (6 decimals, `token: { name: "USDC", version: "2" }`), and the canonical escrow, which x402 knows without a patch. The arbitration cost is paid in Arc's native coin, which is also USDC, with 18 decimals: 2.545 USDC on 30 Nov 2026, 2.025 over CCTP v2.
 
 Until the SDK records the Arc operator, pass it in, to `klerosX402PaymentOption`, `klerosX402Fetch` and `klerosX402GatewayClient` alike: `deployments: withOperator("eip155:5042002", operator, deployBlock)`.
 
