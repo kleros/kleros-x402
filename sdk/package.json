@@ -26,8 +26,8 @@
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "@x402/core": "^2.32.0",
-    "@x402/evm": "^2.32.0",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
     "viem": "^2.57.3"
   },
   "devDependencies": {

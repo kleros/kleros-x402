@@ -71,7 +71,7 @@ Both cases were decided by the same juror, an AI juror holding all three seats. 
 
 The merchant server and the facilitator are x402's own example apps, [demo/merchant.ts](demo/merchant.ts) and [demo/facilitator.ts](demo/facilitator.ts), copied from the pinned x402 submodule with Arbitrum Sepolia as the network. The merchant's route is built with the SDK; the facilitator has the operator on its custom-operator allowlist. The buyer is the SDK's fetch wrapper, run by [demo/buy.ts](demo/buy.ts), and the calls while the payment is in escrow are made by [demo/settle.ts](demo/settle.ts). Three things about running them for the demo:
 
-- Their auth-capture entry points shipped in `@x402/evm` 2.29.0 on 2026-10-28. The demo still builds `@x402/core`, `@x402/extensions`, `@x402/evm` and `@x402/express` from the submodule, pinned at the 2.32.0 release commit `9271066`, with [demo/build-x402.sh](demo/build-x402.sh), because of the next point.
+- Their auth-capture entry points shipped in `@x402/evm` 2.29.0 on 2026-10-28. The demo still builds `@x402/core`, `@x402/extensions`, `@x402/evm` and `@x402/express` from the submodule, pinned at the 2.33.0 release commit `90e3913`, with [demo/build-x402.sh](demo/build-x402.sh), because of the next point.
 - They only know Coinbase's canonical escrow addresses, from the table in `src/auth-capture/constants.ts`; otherwise the server rewrites `authCaptureEscrow` to the canonical address and the facilitator checks the payment against contracts with no code on Arbitrum Sepolia. The build applies [demo/x402-arbitrum-sepolia-escrow.patch](demo/x402-arbitrum-sepolia-escrow.patch), which adds our escrow and collector to that table, and reverts it afterwards. In production, against the canonical escrow, nothing is patched.
 - The facilitator verifies a custom operator by simulating the `authorize` call, so its signer needs an RPC that supports `eth_simulateV1`. Arbitrum's public endpoint does. Its gas cap for that call is 1,000,000; `authorize` uses about 380,000 in the Foundry suite.
 
@@ -153,7 +153,7 @@ When the buyer disputes, the SDK pins one IPFS folder: the agreement file, `agre
 - [template/](template/): dispute template, data mappings and the juror policy; [template/arc/](template/arc/) for the gateway path on Arc.
 - [script/](script/): the deploy scripts.
 - [sdk/](sdk/): the TypeScript SDK for merchants and buyers, with its own [README](sdk/README.md).
-- [demo/](demo/): the rails of the demo, x402's facilitator and merchant server built from their 2.32.0 release, and the buyer and settlement scripts on the SDK.
+- [demo/](demo/): the rails of the demo, x402's facilitator and merchant server built from their 2.33.0 release, and the buyer and settlement scripts on the SDK.
 - [lib/](lib/): the submodules, commerce-payments and x402.
 
 ## Setup

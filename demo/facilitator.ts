@@ -1,5 +1,5 @@
 /**
- * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at 9271066, the 2.32.0 release (lib/x402).
+ * Copied from x402 examples/typescript/facilitator/auth-capture/index.ts at 90e3913, the 2.33.0 release (lib/x402).
  * Only edit: the network from NETWORK (network.ts), Arbitrum Sepolia or Arc testnet, instead of Base Sepolia, with its
  * default RPC.
  */
