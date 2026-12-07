@@ -14,7 +14,8 @@
     "node": ">=22.18"
   },
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./gateway-reader": "./dist/gatewayReader.js"
   },
   "files": [
     "dist"

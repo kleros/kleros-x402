@@ -109,10 +109,48 @@ npm run settle -- <action> <paymentHash> [amount]
 
 where `action` is `payment` to read it, `payerAccept`, `merchantRefund <amount>`, `dispute <amount>`, `captureIfUnchallenged` or `executeRuling`. Amounts are in the token's base units, as in the 402: the demo's price of 0.01 USDC is `10000`. `dispute` pins the agreement from `demo/payments/` and prints the Court case.
 
+## Gateway path: Arc testnet
+
+`KlerosGatewayCaptureAuthorizer` is the same operator with a Veashi `ForeignGateway` as its arbitrator, for an escrow on a chain without the Court. On Arc testnet it is the operator of Coinbase's canonical escrow, `0xf96815976523E00e65Be8f34cA5e64b4f41EB19c`, and ERC-3009 collector, `0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88`, the addresses x402 already knows. The payment token is Arc's USDC, which is also Arc's gas coin, so the demo's x402 build carries one patch for Arc (see [demo/README.md](demo/README.md) and x402-foundation/x402#4554). The case is heard by court 8 on Arbitrum Sepolia, which the gateways reach over CCTP v2 by default since 2 Dec 2026, Axelar before (see the limitations). The operator is deployed at `0x9b724cb029F098a62f64F0163c35D708F0fb2aC4` since 30 Nov 2026, with template 204. Its first cases, 221 to 223, went over Axelar and were ruled on Arbitrum Sepolia. On 2 Dec 2026 their rulings had not reached Arc, where the payments were still disputed; the cause is not established. Cases 224 and 225 went over CCTP v2 and ran there and back on 2 Dec 2026: the buyer was refunded 1 h 43 min and 1 h 45 min after disputing. The gateways' lightbulb demo ran Arc case 216 there and back on 25 Nov 2026.
+
+The offer, the payment and the window are as above. The dispute and the ruling cross chains:
+
+1. **The dispute.** The payer calls `dispute` with `arbitrationCost(arbitratorExtraData)` in Arc's native USDC: 2.025 USDC for 3 jurors since 2 Dec 2026, all of it juror fees, since CCTP v2 charges no bridging fee. Over Axelar it was 2.545, of which 0.52 paid the round trip. The operator creates the dispute on the `ForeignGateway` and relays it in the same transaction. Its dispute ID is the gateway's local one.
+2. **The case.** The bridge delivers the dispute to the `HomeGateway` on Arbitrum Sepolia, `0x4c36FFA35Ce17CbDEeEB3582288828B933faCbA5`, which creates the case and pays the Court from its own ETH. Its `CrossChainDisputeIncoming` event, indexed by the operator and the local dispute ID, gives the case number.
+3. **The ruling.** The `HomeGateway` sends the ruling back. Once it is on Arc, anyone calls `ForeignGateway.executeRuling(localDisputeID)`, which calls the operator's `rule`; settlement is as above, `executeRuling(paymentHash)` included.
+
+### When the case cannot be created
+
+The `HomeGateway` may fail to create the case, for instance when it runs out of ETH. Once its creation timeout has passed, 6 hours on the testnet, anyone sends the failure back, and `ForeignGateway.executeRuling(localDisputeID)` calls the operator's `onDisputeCreationFailed` instead of `rule`:
+
+- **The payment is open again.** It returns to `Authorized` with nothing disputed and a new dispute window from that moment, and `DisputeCreationFailed` names the dispute. The payer can dispute again, under a new local dispute ID, or let the window pass so the merchant is paid. A remainder captured when the dispute opened stays captured: `capturedAmount` counts every capture, so a later capture asks the escrow only for what it still holds. Without it, the escrow would refuse that capture and the funds would stay locked; it never pays more than was authorized.
+- **The juror fees go back to the payer** through `claimRefund(localDisputeID)`, which anyone can call, once per failed dispute. It is not part of the callback because the gateway refuses the refund while its unwithdrawn juror-fee balance is below the refund, for example after the keeper withdrew fees; it can be retried later. The bridging part of the fee is not refunded.
+
+### Juror information
+
+The Court runs data mappings on Arbitrum only and sees the `HomeGateway` as the case's arbitrable, so the Arc template, [template/arc/](template/arc/), has no mappings. Its text gives jurors the path to the payment: the case number, the `HomeGateway`'s `disputeIDtoHash`, the `ForeignGateway`'s `disputeHashtoDisputeData`, then the operator's `getCaseData`, with the commands and explorer links. Its policy, [template/arc/policy.md](template/arc/policy.md), asks whether the merchant delivered the image the offer names by its SHA-256.
+
+When the buyer disputes, the SDK pins one IPFS folder: the agreement file, `agreement.json`, unchanged and still hashing to the payment's salt, and the file the buyer received, named `delivered` plus its own extension: `delivered.png` for the demo's images. The agreement URI the payment records is the folder's, checked by the SDK before and after pinning. Jurors open the folder from `getCaseData(localDisputeID).agreementURI`, run `sha256sum delivered.png` and compare the result with the SHA-256 in `agreement.json`, at `paymentRequired.resource.description`. No Arbitrum gas and no contract change are needed for it. The template is registered on Arbitrum Sepolia as template 204 (30 Nov 2026), see [template/arc/README.md](template/arc/README.md). Its ID and the dispute window are governor settings, `changeTemplate` and `changeDisputeWindow`, and a new window applies to payments authorized or reopened afterwards.
+
+### Limitations of the gateway path
+
+- **One bridge per dispute.** A dispute crosses over the gateway's default selection when it is created, threshold 1: CCTP v2 (oracle 1) since 2 Dec 2026, Axelar (oracle 0) before. A dispute keeps the bridge it was created with. LayerZero (oracle 2) is wired but disabled.
+- **CCTP v2 needs someone to deliver.** No relayer picked up the CCTP messages of cases 224 and 225, so they were delivered by hand: fetch Circle's attestation (within a minute from Arc, about 20 minutes from Arbitrum Sepolia, measured on 1 Dec 2026 and again on case 224), call `receiveMessage` on Circle's MessageTransmitterV2, then `Yaru.executeMessages`.
+- **No amounts on the case page.** Jurors read the payment on Arc themselves.
+- **No evidence posted.** The SDK posts no evidence on Arbitrum: jurors find the agreement and the delivered file in the folder the payment records.
+- **The delivered file is the buyer's claim.** The buyer pins it and could pin any file, so jurors judge the claim; the merchant can answer it with evidence through the Court.
+- **The bridging fee is lost** when the case cannot be created: nothing over CCTP v2, the default since 2 Dec 2026, which charges none; 0.52 USDC over Axelar.
+- **No arbitration fee return** and **no exit if the Court never rules**, as above.
+- **A lost message locks the payment.** Nothing on Arc times out a dispute, and the SDK's payments never expire in the escrow, so if the bridge never delivers the dispute or its ruling, the disputed amount and the fee stay locked.
+- **A failure that persists pays the merchant.** The failure comes back only after the `HomeGateway`'s creation timeout, 6 hours on the testnet, and reopens the payment for one dispute window. If the payer does not dispute again in that window, or every new dispute fails too, the merchant is paid. Each failed dispute loses the bridging fee.
+- **Appeals and evidence happen on Arbitrum.** Both are paid in ETH on Arbitrum Sepolia, and nothing on Arc funds an appeal.
+- **RPCs.** On 30 Nov 2026 `rpc.testnet.arc.network` had no DNS record. `https://arc-testnet.drpc.org` answers calls and `eth_simulateV1`, but its free plan limits `eth_getLogs` to 100 blocks, and `https://rpc.testnet.arc.io` to 10,000. The SDK reads its logs in ranges the RPC answers, so a plain viem client follows a case for as long as it takes.
+
 ## Repository layout
 
 - [src/KlerosCaptureAuthorizer.sol](src/KlerosCaptureAuthorizer.sol): the operator, with its Foundry tests under [test/](test/).
-- [template/](template/): dispute template, data mappings and the juror policy.
+- [src/KlerosGatewayCaptureAuthorizer.sol](src/KlerosGatewayCaptureAuthorizer.sol): the operator for the gateway path, with its tests under [test/](test/) and an Arc fork test under [test/fork/](test/fork/).
+- [template/](template/): dispute template, data mappings and the juror policy; [template/arc/](template/arc/) for the gateway path on Arc.
 - [script/](script/): the deploy scripts.
 - [sdk/](sdk/): the TypeScript SDK for merchants and buyers, with its own [README](sdk/README.md).
 - [demo/](demo/): the rails of the demo, x402's facilitator and merchant server built from their 2.33.0 release, and the buyer and settlement scripts on the SDK.
