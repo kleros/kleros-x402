@@ -773,13 +773,13 @@ test("courtCase finds a case 700,000 blocks into the HomeGateway's logs through 
   assert.deepEqual(answeredReads(capped.homeLogQueries, w.homeLogCap), capped.homeLogQueries);
 });
 
-test("status needs the home client, and a fromBlock until the deployment records one", async () => {
+test("status needs the home client, and a fromBlock when the deployment records none", async () => {
   const w = world();
   const { publicClient, homePublicClient } = fakeClients(w);
   const noHome = klerosX402GatewayClient({ publicClient, deployments });
   await assert.rejects(noHome.status(paymentHash), /homePublicClient, on chain 421614, is required/);
   await assert.rejects(noHome.courtCase(1n), /homePublicClient, on chain 421614, is required/);
-  const noFromBlock = klerosX402GatewayClient({ publicClient, homePublicClient, deployments: { [ARC]: { ...arc, operator } } });
+  const noFromBlock = klerosX402GatewayClient({ publicClient, homePublicClient, deployments: { [ARC]: { ...arc, operator, fromBlock: undefined } } });
   await assert.rejects(noFromBlock.status(paymentHash), /fromBlock is required on eip155:5042002/);
   assert.equal((await noFromBlock.status(paymentHash, { fromBlock: 1n })).stage, "window-open");
 });

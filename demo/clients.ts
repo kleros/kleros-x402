@@ -61,7 +61,7 @@ export function gateway(key: Hex) {
   const range = async (paymentHash: Hex): Promise<KlerosX402LogRange> => {
     const file = `${DIR}/${paymentHash}/receipt.json`;
     const transaction = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as KlerosX402Receipt).settlement?.transaction : undefined;
-    if (!transaction) return {}; // The operator's deploy block, ARC_OPERATOR_BLOCK.
+    if (!transaction) return {}; // The operator's deploy block: the SDK's, or ARC_OPERATOR_BLOCK.
     const { blockNumber } = await publicClient.getTransactionReceipt({ hash: transaction as Hex });
     return { fromBlock: blockNumber };
   };

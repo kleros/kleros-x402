@@ -30,7 +30,7 @@ Both pictures are drawn in code with Node's zlib, no image tool: [images/bulbs.t
 Copy `.env.example` to `.env`, set `NETWORK=eip155:5042002`, and fill in the following:
 
 - **Keys and the merchant:** the facilitator's key, the merchant's address and key, the buyer's key, and a Pinata JWT for disputes. On Arc the folder goes through Pinata's `pinFileToIPFS`, so the JWT needs that scope.
-- **The operator:** `ARC_OPERATOR` and its deploy block `ARC_OPERATOR_BLOCK`, needed until the SDK records them. Put `ARC_OPERATOR` in `CUSTOM_OPERATOR_ALLOWLIST` too.
+- **The operator:** the SDK records it, `0x9b724cb029F098a62f64F0163c35D708F0fb2aC4`; put it in `CUSTOM_OPERATOR_ALLOWLIST`. For another one, such as your own deployment, set `ARC_OPERATOR` and its deploy block `ARC_OPERATOR_BLOCK`, and allowlist that one instead.
 
 On Arc, gas and the arbitration cost are paid in USDC, the chain's native coin:
 

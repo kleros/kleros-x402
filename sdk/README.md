@@ -110,7 +110,7 @@ await kleros.caseData(disputeID); // what the Court shows for the case
 
 On Arc the operator is `KlerosGatewayCaptureAuthorizer`, arbitrated through a Veashi ForeignGateway; the Court is on Arbitrum Sepolia, reached over CCTP v2 by default since 2 Dec 2026 (Axelar before). Merchant and buyer code is the same, with `network: "eip155:5042002"`, the USDC token `0x3600000000000000000000000000000000000000` (6 decimals, `token: { name: "USDC", version: "2" }`), and the canonical escrow, which x402 knows without a patch. The arbitration cost is paid in Arc's native coin, which is also USDC, with 18 decimals: 2.545 USDC on 30 Nov 2026, 2.025 over CCTP v2.
 
-Until the SDK records the Arc operator, pass it in, to `klerosX402PaymentOption`, `klerosX402Fetch` and `klerosX402GatewayClient` alike: `deployments: withOperator("eip155:5042002", operator, deployBlock)`.
+The SDK records the Arc operator, `0x9b724cb029F098a62f64F0163c35D708F0fb2aC4`, and its deploy block, 74933790. For another operator on Arc, such as your own deployment, pass it in, to `klerosX402PaymentOption`, `klerosX402Fetch` and `klerosX402GatewayClient` alike: `deployments: withOperator("eip155:5042002", operator, deployBlock)`.
 
 The client takes a second public client, on Arbitrum Sepolia, to follow the case there. Besides `payment` (which adds `capturedAmount`, what the merchant was paid so far), `caseData`, `payerAccept`, `merchantRefund`, `captureIfUnchallenged` and `executeRuling`, as above:
 
@@ -120,7 +120,7 @@ The client takes a second public client, on Arbitrum Sepolia, to follow the case
 - `courtCase(disputeID)`, anyone: the case number and its Court link, from the HomeGateway's `CrossChainDisputeIncoming`; `undefined` while the case is not created yet.
 - `settle(disputeID)`, anyone: once the ruling, or the failure to create the case, is back on Arc, runs `ForeignGateway.executeRuling` and then the operator's `executeRuling` if it deferred the settlement.
 - `claimRefund(disputeID)`, anyone: pays the juror fees of a dispute the Court could not open to the payer. The bridging fee is lost, and the call reverts while the gateway's unwithdrawn juror-fee balance is below the refund, for example after the keeper withdrew fees.
-- `status(paymentHash, { fromBlock })`, anyone: the payment's stage, for scripts and pages. `fromBlock` is the payment's authorization block or earlier; it defaults to the operator's deploy block once the SDK records it.
+- `status(paymentHash, { fromBlock })`, anyone: the payment's stage, for scripts and pages. `fromBlock` is the payment's authorization block or earlier; it defaults to the operator's deploy block.
 
 Arc's RPCs cap `eth_getLogs` by block range: rpc.testnet.arc.io at 10,000 blocks, about 85 minutes, and arc-testnet.drpc.org at 100, while a case takes hours. `status` and `courtCase` read their logs in ranges the RPC answers, so plain viem clients are enough. They ask for 10,000 blocks at a time on the escrow's chain and 10,000,000 on the Court's, halve the range while the RPC refuses it, and keep what they read, so polling the same client reads only the new blocks. `logPaging: { maxRange }` and `homeLogPaging: { maxRange }` in the config set the ranges. `logPager`, exported here and from `kleros-x402-sdk/gateway-reader`, reads any other logs the same way.
 

@@ -25,13 +25,12 @@ export const ARC_RPC_URL = process.env.ARC_RPC_URL?.trim() || "https://rpc.testn
 export const ARBITRUM_SEPOLIA_RPC_URL = process.env.ARBITRUM_SEPOLIA_RPC_URL?.trim() || undefined;
 
 /**
- * The SDK's deployments with the Arc operator in it, which the SDK does not record yet: ARC_OPERATOR, and its deploy block
- * ARC_OPERATOR_BLOCK, where log reads start when the payment's own block is unknown. Undefined on Arbitrum Sepolia.
+ * On Arc with ARC_OPERATOR set, the SDK's deployments with that operator instead of the SDK's, and its deploy block
+ * ARC_OPERATOR_BLOCK, where log reads start when the payment's own block is unknown. Otherwise undefined: the SDK's own.
  */
 export function deployments(): KlerosX402Deployments | undefined {
-  if (!onArc) return undefined;
   const operator = process.env.ARC_OPERATOR?.trim();
-  if (!operator) throw new Error("ARC_OPERATOR is required on Arc: the SDK does not record the Arc operator yet");
+  if (!onArc || !operator) return undefined;
   const block = process.env.ARC_OPERATOR_BLOCK?.trim();
   return withOperator(ARC, getAddress(operator), block ? BigInt(block) : undefined);
 }
