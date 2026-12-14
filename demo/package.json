@@ -13,6 +13,7 @@
     "demo": "tsx run.ts",
     "buy": "tsx buy.ts",
     "settle": "tsx settle.ts",
+    "images": "tsx images/make-images.ts",
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {

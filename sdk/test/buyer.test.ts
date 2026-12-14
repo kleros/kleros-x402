@@ -271,3 +271,39 @@ test("a response that is not a 402 passes through untouched", async () => {
   assert.equal(await response.text(), "free");
   assert.deepEqual(readdirSync(dir), []);
 });
+
+test("a store instead of a folder (a browser) gets the agreement before the signature leaves, then the receipt twice", async () => {
+  const saved: string[] = [];
+  let agreementBytes: Uint8Array | undefined;
+  const store = {
+    saveAgreement: (hash: string, bytes: Uint8Array) => {
+      saved.push(`agreement ${hash}`);
+      agreementBytes = bytes;
+    },
+    saveReceipt: async (hash: string, receipt: { status: number }) => {
+      saved.push(`receipt ${hash} ${receipt.status}`);
+    },
+  };
+  const header = encodePaymentRequiredHeader(paymentRequired);
+  let paidWith: Hex | undefined;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const signature = new Request(input, init).headers.get("PAYMENT-SIGNATURE");
+    if (!signature) return new Response("payment required", { status: 402, headers: { "PAYMENT-REQUIRED": header } });
+    paidWith = (decodePaymentSignatureHeader(signature).payload as AuthCaptureEip3009Payload).salt;
+    return new Response("the report", { status: 200 });
+  };
+  const { dir: _unused, ...withoutDir } = config;
+  const response = await klerosX402Fetch({ ...withoutDir, store, fetch })("https://api.example/report");
+  assert.equal(response.status, 200);
+  assert.equal(saved.length, 3);
+  assert.match(saved[0], /^agreement 0x[0-9a-f]{64}$/);
+  assert.match(saved[1], / 0$/, "the receipt is written before the paid request is answered");
+  assert.match(saved[2], / 200$/);
+  assert.ok(agreementBytes && new TextDecoder().decode(agreementBytes).startsWith('{"nonce":"0x'));
+  assert.equal(paidWith, keccak256(agreementBytes!), "the stored bytes are the ones the payment was signed with");
+});
+
+test("klerosX402Fetch without a folder or a store is refused at once", () => {
+  const { dir: _unused, ...withoutDir } = config;
+  assert.throws(() => klerosX402Fetch(withoutDir), /needs `dir` or `store`/);
+});

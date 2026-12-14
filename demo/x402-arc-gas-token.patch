@@ -1,0 +1,86 @@
+diff --git a/typescript/packages/mechanisms/evm/src/auth-capture/facilitator/collect.ts b/typescript/packages/mechanisms/evm/src/auth-capture/facilitator/collect.ts
+index d67ba90e..72c18e15 100644
+--- a/typescript/packages/mechanisms/evm/src/auth-capture/facilitator/collect.ts
++++ b/typescript/packages/mechanisms/evm/src/auth-capture/facilitator/collect.ts
+@@ -528,7 +528,7 @@ async function awaitCollectSettlement(
+           }
+           return undefined;
+         },
+-        onSuccess: async () => {
++        onSuccess: async receipt => {
+           const { state, readFailed } = await readPaymentStateForBalances(
+             submitter,
+             paymentInfoHash,
+@@ -577,6 +577,7 @@ async function awaitCollectSettlement(
+                 functionName,
+                 settleAmount,
+                 fee,
++                gasPaidInPaymentToken(network, paymentInfo.token, receipt),
+               )
+             ) {
+               return {
+@@ -1411,6 +1412,31 @@ async function readCollectBalanceSnapshot(
+   }
+ }
+ 
++/**
++ * Kleros x402 PoC, test build only. Arc pays gas in USDC: its ERC-20 at 0x3600…0000 reads the native balance in
++ * 6 decimals, so the facilitator's token balance drops by the gas it paid for the collect. Returns that gas in
++ * token units, rounded up, on Arc testnet for that token only, and 0 everywhere else.
++ *
++ * @param network - The payment's network.
++ * @param token - The payment token.
++ * @param receipt - The collect transaction's receipt.
++ * @param receipt.gasUsed - Gas used by the collect.
++ * @param receipt.effectiveGasPrice - Price paid per gas, in native units (18 decimals).
++ * @returns The facilitator's allowed token-balance decrease.
++ */
++function gasPaidInPaymentToken(
++  network: string,
++  token: `0x${string}`,
++  receipt: { gasUsed?: bigint; effectiveGasPrice?: bigint },
++): bigint {
++  if (network !== "eip155:5042002" || token.toLowerCase() !== "0x3600000000000000000000000000000000000000") {
++    return 0n;
++  }
++  if (receipt.gasUsed === undefined || receipt.effectiveGasPrice === undefined) return 0n;
++  const unit = 10n ** 12n; // 18-decimal native units per 6-decimal token unit
++  return (receipt.gasUsed * receipt.effectiveGasPrice + unit - 1n) / unit;
++}
++
+ /**
+  * Check actual payment-token balance changes against the simulated collect invariants.
+  *
+@@ -1419,6 +1445,8 @@ async function readCollectBalanceSnapshot(
+  * @param functionName - Collect operation.
+  * @param amount - Settled amount.
+  * @param fee - Submitted fee for charge (`feeBps` or `feeAmount` per deployment).
++ * @param facilitatorGas - Decrease allowed in the facilitator's balance: the gas it paid, when gas is paid in the
++ *   payment token (Arc). 0 elsewhere.
+  * @returns True when all expected deltas match.
+  */
+ function hasExpectedCollectBalanceChanges(
+@@ -1427,8 +1455,9 @@ function hasExpectedCollectBalanceChanges(
+   functionName: "authorize" | "charge",
+   amount: bigint,
+   fee: SubmittedFee,
++  facilitatorGas = 0n,
+ ): boolean {
+-  if (after.facilitator < before.facilitator || after.payer !== before.payer - amount) {
++  if (after.facilitator + facilitatorGas < before.facilitator || after.payer !== before.payer - amount) {
+     return false;
+   }
+   if (functionName === "authorize") {
+diff --git a/typescript/packages/mechanisms/evm/src/signer.ts b/typescript/packages/mechanisms/evm/src/signer.ts
+index b954c9d9..1203bf51 100644
+--- a/typescript/packages/mechanisms/evm/src/signer.ts
++++ b/typescript/packages/mechanisms/evm/src/signer.ts
+@@ -98,6 +98,8 @@ export type FacilitatorEvmSigner = {
+   }): Promise<{
+     status: string;
+     logs?: readonly Log[];
++    gasUsed?: bigint;
++    effectiveGasPrice?: bigint;
+   }>;
+   getCode(args: { address: `0x${string}` }): Promise<`0x${string}` | undefined>;
+   simulateCalls?(args: {

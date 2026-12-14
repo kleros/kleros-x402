@@ -16,7 +16,7 @@ import {
   type WalletClient,
 } from "viem";
 import { klerosCaptureAuthorizerAbi } from "../src/contractTypes.ts";
-import { klerosX402Client, pinataPinner } from "../src/dispute.ts";
+import { klerosX402Client, pinataFolderPinner, pinataPinner } from "../src/dispute.ts";
 import { deploymentFor } from "../src/deployments.ts";
 
 const { operator } = deploymentFor("eip155:421614");
@@ -380,5 +380,35 @@ test("pinataPinner uploads the file as a public multipart upload and returns its
   for (const body of ["{}", '{"data":{}}', '{"data":{"cid":""}}', '{"data":{"cid":7}}']) {
     globalThis.fetch = async () => new Response(body);
     await assert.rejects(pinataPinner("jwt-token")(Buffer.from("x"), "agreement.json"), /no CID/);
+  }
+});
+
+test("pinataFolderPinner uploads the files as one folder to pinFileToIPFS and returns the folder's IPFS path", async (t) => {
+  let seen: { url: string; method?: string; headers: Record<string, string>; body: FormData } | undefined;
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  globalThis.fetch = async (input, init) => {
+    seen = { url: String(input), method: init?.method, headers: init?.headers as Record<string, string>, body: init?.body as FormData };
+    return new Response(JSON.stringify({ IpfsHash: "bafybeifolder", PinSize: 42, Timestamp: "2026-11-30T00:00:00Z" }));
+  };
+  const files = [
+    { name: "agreement.json", file: Buffer.from('{"nonce":"0x01"}', "utf8") },
+    { name: "delivered.png", file: Buffer.from("png bytes", "utf8") },
+  ];
+  assert.equal(await pinataFolderPinner("jwt-token")(files), "/ipfs/bafybeifolder");
+  // Pinata's documented folder upload: one "file" entry per file, named <folder>/<name>.
+  assert.equal(seen?.url, "https://api.pinata.cloud/pinning/pinFileToIPFS");
+  assert.equal(seen?.method, "POST");
+  assert.equal(seen?.headers.Authorization, "Bearer jwt-token");
+  const entries = seen!.body.getAll("file");
+  assert.deepEqual(entries.map((entry) => (entry as File).name), ["kleros-x402-dispute/agreement.json", "kleros-x402-dispute/delivered.png"]);
+  assert.deepEqual(await Promise.all(entries.map((entry) => (entry as File).text())), ['{"nonce":"0x01"}', "png bytes"]);
+  assert.deepEqual(JSON.parse(String(seen?.body.get("pinataMetadata"))), { name: "kleros-x402-dispute" });
+  assert.deepEqual(JSON.parse(String(seen?.body.get("pinataOptions"))), { cidVersion: 1 });
+  globalThis.fetch = async () => new Response("nope", { status: 403 });
+  await assert.rejects(pinataFolderPinner("jwt-token")(files), /status 403/);
+  for (const body of ["{}", '{"IpfsHash":""}', '{"IpfsHash":7}']) {
+    globalThis.fetch = async () => new Response(body);
+    await assert.rejects(pinataFolderPinner("jwt-token")(files), /no CID/);
   }
 });

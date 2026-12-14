@@ -8,6 +8,9 @@
     "skipLibCheck": true,
     "strict": true,
     "resolveJsonModule": true,
+    // The modules the tests import run on Node's type stripping, which needs the .ts extension.
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "types": ["node"],
     // The linked @x402 packages must resolve their express types here, not in the x402 workspace.
     "preserveSymlinks": true
