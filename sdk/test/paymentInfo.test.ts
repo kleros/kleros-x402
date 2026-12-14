@@ -37,6 +37,8 @@ test("the port matches the official client, using its payload as the oracle", as
   const signer = { address: info.payer, signTypedData: async (): Promise<Hex> => `0x${"ab".repeat(65)}` };
   const { payload } = await new AuthCaptureEvmScheme(
     signer as unknown as ConstructorParameters<typeof AuthCaptureEvmScheme>[0],
+    // Since 2.34.0 the official client refuses a captureDeadline over 7 days away by default; ours sets no expiry.
+    { maxCaptureWindowSeconds: Number.MAX_SAFE_INTEGER },
   ).createPaymentPayload(2, requirements);
   const official = payload as { authorization: { validBefore: string; nonce: Hex }; salt: Hex };
   const ours = payerAgnosticPaymentHash(

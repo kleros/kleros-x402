@@ -19,6 +19,9 @@ const fakeSigner = {
   signTypedData: async (): Promise<Hex> => `0x${"ab".repeat(65)}`,
 } as unknown as ConstructorParameters<typeof AuthCaptureEvmScheme>[0];
 
+/** Since 2.34.0 the official client refuses a captureDeadline over 7 days away by default; the option sets no expiry. */
+const noExpiryWindow = { maxCaptureWindowSeconds: Number.MAX_SAFE_INTEGER };
+
 const requirements = (extra: Record<string, unknown>): PaymentRequirements => ({
   scheme: option.scheme,
   network: "eip155:421614",
@@ -76,7 +79,7 @@ test("the option spreads into an x402 route's accepts entry", () => {
 
 test("the fields satisfy the official client, checked against the canonical escrow", async () => {
   const before = Math.floor(Date.now() / 1000);
-  const result = await new AuthCaptureEvmScheme(fakeSigner).createPaymentPayload(
+  const result = await new AuthCaptureEvmScheme(fakeSigner, noExpiryWindow).createPaymentPayload(
     2,
     requirements({ ...option.extra, authCaptureEscrow: AUTH_CAPTURE_ESCROW_V1_1_ADDRESS }),
   );
@@ -89,7 +92,7 @@ test("the fields satisfy the official client, checked against the canonical escr
 
 test("the official client rejects a non-canonical escrow, which is why the SDK ships its own buyer client", async () => {
   await assert.rejects(
-    new AuthCaptureEvmScheme(fakeSigner).createPaymentPayload(2, requirements(option.extra)),
+    new AuthCaptureEvmScheme(fakeSigner, noExpiryWindow).createPaymentPayload(2, requirements(option.extra)),
     /Invalid authCaptureEscrow/,
   );
 });
